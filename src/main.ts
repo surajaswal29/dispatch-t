@@ -11,11 +11,13 @@ import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 import {
   claudePanes,
   copyText,
+  gitBranches,
   gitInfo,
   gitWorktreeAdd,
   listFiles,
   prInfo,
   PrInfo,
+  prList,
   ptyReset,
 } from './api.ts';
 import { renderBar, STATE_LABELS } from './bar.ts';
@@ -207,6 +209,46 @@ async function main(): Promise<void> {
     } catch (error) {
       showToast(`Worktree failed: ${error}`);
     }
+  }
+
+  /**
+   * Runs a shell command where its output stays visible: in the focused pane when its shell is
+   * idle at the prompt, otherwise in a new split so nothing is typed into Claude, vim or a server.
+   * Ctrl+U first clears anything half-typed at the prompt.
+   */
+  function runInShell(command: string): void {
+    const pane = workspace.activePane;
+    if (!pane) return;
+    if (pane.atPrompt) {
+      pane.write(`\x15${command}\r`);
+      return pane.focus();
+    }
+    workspace.split();
+    workspace.activePane?.typeWhenReady(`${command}\r`);
+  }
+
+  async function switchBranch(): Promise<void> {
+    const git = workspace.activePane?.git;
+    if (!git) return showToast('Focus a pane inside a git repo first.');
+    const branches = await gitBranches(git.root);
+    palette.open('Switch to branch…', 'Enter runs git switch', branches.map((branch) => ({
+      label: branch,
+      detail: branch === git.branch ? 'current' : undefined,
+      run: () => runInShell(`git switch ${quotePaths([branch])}`),
+    })));
+  }
+
+  async function checkoutPr(): Promise<void> {
+    const cwd = workspace.activePane?.git?.root;
+    if (!cwd) return showToast('Focus a pane inside a git repo first.');
+    showToast('Loading pull requests…');
+    const prs = await prList(cwd).catch((error: unknown) => (showToast(`gh pr list failed: ${error}`), null));
+    if (!prs) return;
+    palette.open('Check out pull request…', 'Enter runs gh pr checkout', prs.map((pr) => ({
+      label: `#${pr.number} ${pr.title}`,
+      detail: `${pr.branch} · ${pr.author}`,
+      run: () => runInShell(`gh pr checkout ${pr.number}`),
+    })));
   }
 
   // @step - 2 git and PR info for the panes on screen
@@ -403,6 +445,15 @@ async function main(): Promise<void> {
     { label: 'Font bigger', detail: '⌘=', run: () => zoom(config.fontSize + 1) },
     { label: 'Font smaller', detail: '⌘-', run: () => zoom(config.fontSize - 1) },
     { label: 'Font reset', detail: '⌘0', run: () => zoom(defaultFontSize) },
+    { label: 'Git: switch branch…', run: () => void switchBranch() },
+    { label: 'Git: pull (fast-forward only)', run: () => runInShell('git pull --ff-only') },
+    { label: 'Git: push branch', run: () => runInShell('git push -u origin HEAD') },
+    { label: 'GitHub: create PR in browser', run: () => runInShell('gh pr create --web') },
+    { label: 'GitHub: check out a PR…', run: () => void checkoutPr() },
+    { label: 'GitHub: watch PR checks', run: () => runInShell('gh pr checks --watch') },
+    { label: 'GitHub: open repo in browser', run: () => runInShell('gh browse') },
+    { label: 'Claude: continue last session', run: () => runInShell('claude --continue') },
+    { label: 'Claude: pick a session to resume', run: () => runInShell('claude --resume') },
     { label: 'Open PR in browser', run: () => (workspace.activePane?.pr ? void openUrl(workspace.activePane.pr.url) : showToast('No PR for this branch.')) },
     { label: 'Copy branch name', run: () => (workspace.activePane?.git?.branch ? copy(workspace.activePane.git.branch) : showToast('Not in a git repo.')) },
     { label: 'Refresh git, PR and files', run: () => void refreshGit().then(refreshPr).then(() => tree.refresh()) },

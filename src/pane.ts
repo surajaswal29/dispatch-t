@@ -43,6 +43,8 @@ export class TermPane {
   queuedPrompt: string | null = null;
   /** `PORT` for the shell; set before `start()`. */
   port: number | null = null;
+  /** True while the shell waits at its prompt (OSC 7 at each prompt, OSC 633;C when a command starts). */
+  atPrompt = false;
   git: GitInfo | null = null;
   pr: PrInfo | null = null;
   claude: ClaudePane | null = null;
@@ -76,6 +78,10 @@ export class TermPane {
     this.term.loadAddon(new WebLinksAddon((event, uri) => event.metaKey && void openUrl(uri)));
     this.registerPathLinks();
     this.term.parser.registerOscHandler(7, (data) => this.handleCwdReport(data));
+    this.term.parser.registerOscHandler(633, (data) => {
+      if (data === 'C') this.atPrompt = false;
+      return true;
+    });
     this.term.attachCustomKeyEventHandler((event) => this.handleKey(event));
     this.term.open(view);
     this.loadGpuRenderer();
@@ -172,6 +178,7 @@ export class TermPane {
   }
 
   private handleCwdReport(data: string): boolean {
+    this.atPrompt = true;
     if (this.inputWhenReady) {
       this.write(this.inputWhenReady);
       this.inputWhenReady = '';

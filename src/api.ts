@@ -78,6 +78,15 @@ export interface BlameLine {
 
 export const gitBlameLine = (path: string, line: number) => invoke<BlameLine | null>('git_blame_line', { path, line });
 export const githubUrl = (path: string, line: number) => invoke<string>('github_url', { path, line });
+export interface PrSummary {
+  number: number;
+  title: string;
+  branch: string;
+  author: string;
+}
+
+export const prList = (cwd: string) => invoke<PrSummary[]>('pr_list', { cwd });
+export const gitBranches = (root: string) => invoke<string[]>('git_branches', { root });
 export const gitWorktreeAdd = (root: string, branch: string) =>
   invoke<{ path: string; port: number }>('git_worktree_add', { root, branch });
 

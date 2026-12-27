@@ -11,6 +11,11 @@ _ccterm_report_cwd() {
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _ccterm_report_cwd
 
+# OSC 633;C (VS Code's "command started" mark) tells ccterm the shell left its prompt, so
+# palette commands open a split instead of typing into Claude, vim or a dev server.
+_ccterm_report_busy() { printf '\e]633;C\a' }
+add-zsh-hook preexec _ccterm_report_busy
+
 # `ls` (no options, folder arguments only) shows a one-level tree with folders first and
 # .gitignore applied; `lt` goes two levels (LT_DEPTH to change). `ls -la`, `ls *.ts` and
 # Claude Code's own shells (CLAUDECODE is set) keep plain ls so scripts and Claude see normal output.

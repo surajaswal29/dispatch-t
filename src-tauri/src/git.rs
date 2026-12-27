@@ -36,6 +36,15 @@ pub struct BlameLine {
     summary: String,
 }
 
+/// One open PR for the "check out PR" picker.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct PrSummary {
+    number: u64,
+    title: String,
+    branch: String,
+    author: String,
+}
+
 #[derive(Serialize, Debug, PartialEq)]
 pub struct PrInfo {
     number: u64,
@@ -182,6 +191,20 @@ fn parse_pr(json: &str) -> Option<PrInfo> {
     })
 }
 
+fn parse_pr_list(json: &str) -> Vec<PrSummary> {
+    let Ok(Value::Array(prs)) = serde_json::from_str::<Value>(json) else { return Vec::new() };
+    prs.iter()
+        .filter_map(|pr| {
+            Some(PrSummary {
+                number: pr["number"].as_u64()?,
+                title: pr["title"].as_str().unwrap_or_default().to_string(),
+                branch: pr["headRefName"].as_str().unwrap_or_default().to_string(),
+                author: pr["author"]["login"].as_str().unwrap_or_default().to_string(),
+            })
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn git_info(cwd: String) -> Option<GitInfo> {
     let root = git(&cwd, &["rev-parse", "--show-toplevel"])?.trim().to_string();
@@ -199,6 +222,27 @@ pub async fn git_info(cwd: String) -> Option<GitInfo> {
 pub async fn pr_info(cwd: String) -> Option<PrInfo> {
     let fields = "number,title,url,state,reviewDecision,statusCheckRollup";
     parse_pr(&run("gh", &cwd, &["pr", "view", "--json", fields])?)
+}
+
+/// Open PRs of the repo, newest first, for the "check out PR" picker.
+#[tauri::command]
+pub async fn pr_list(cwd: String) -> Result<Vec<PrSummary>, String> {
+    let out = Command::new("gh")
+        .args(["pr", "list", "--limit", "100", "--json", "number,title,headRefName,author"])
+        .current_dir(&cwd)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(parse_pr_list(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Local branches, most recently committed first, for the branch picker.
+#[tauri::command]
+pub async fn git_branches(root: String) -> Vec<String> {
+    let out = git(&root, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"]);
+    out.unwrap_or_default().lines().map(str::to_string).collect()
 }
 
 /// Every tracked and untracked file in the repo, relative to its root, skipping ignored files.
@@ -326,6 +370,16 @@ mod tests {
         let uncommitted = "0000000000000000 3 3 1\nauthor Not Committed Yet\nauthor-time 1700000001\nsummary Version of a.ts from a.ts\n";
         assert_eq!(parse_blame(uncommitted).map(|l| l.hash), Some(String::new()));
         assert!(parse_blame("").is_none());
+    }
+
+    #[test]
+    fn pr_list_parses_gh_output() {
+        let out = r#"[{"number":12,"title":"Fix","headRefName":"fix/a","author":{"login":"ada"}}]"#;
+        assert_eq!(
+            parse_pr_list(out),
+            vec![PrSummary { number: 12, title: "Fix".into(), branch: "fix/a".into(), author: "ada".into() }]
+        );
+        assert_eq!(parse_pr_list("not json"), vec![]);
     }
 
     #[test]
