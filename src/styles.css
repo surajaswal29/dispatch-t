@@ -559,6 +559,10 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   font-style: italic;
 }
 
+.item.queued {
+  color: var(--yellow);
+}
+
 .item.state-working {
   color: var(--accent);
 }

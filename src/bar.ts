@@ -61,6 +61,7 @@ export function renderBar(pane: TermPane, home: string, nowSeconds: number): str
         : item(`cache ${cacheLeft <= 5 ? 'warn' : ''}`, `cache ${cacheLeft}m`, 'Minutes until the prompt cache expires'),
     );
   }
+  if (pane.queuedPrompt) right.push(item('queued', '⏵ queued', `Sent when Claude is done: ${pane.queuedPrompt}`));
   const state = pane.claude?.state;
   if (state && state !== 'idle') right.push(item(`state state-${state}`, STATE_LABELS[state]));
 

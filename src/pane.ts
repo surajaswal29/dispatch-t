@@ -14,6 +14,8 @@ import { TERMINAL_THEME } from './theme.ts';
 
 /** ESC + CR is what Option+Enter sends; Claude Code reads it as "new line" instead of "submit". */
 const NEWLINE_IN_PROMPT = '\x1b\r';
+/** Claude Code treats text and Enter that arrive together as a paste, so Enter goes in a later write. */
+const SUBMIT_DELAY_MS = 100;
 
 export interface PaneEvents {
   onFocus(pane: TermPane): void;
@@ -37,6 +39,8 @@ export class TermPane {
   cwd: string;
   /** Last Claude session seen here; saved with the layout so a restart can offer `claude --resume`. */
   sessionId: string | null = null;
+  /** Prompt to send when Claude next goes to done. */
+  queuedPrompt: string | null = null;
   git: GitInfo | null = null;
   pr: PrInfo | null = null;
   claude: ClaudePane | null = null;
@@ -107,6 +111,11 @@ export class TermPane {
 
   write(data: string): void {
     if (this.ptyId !== null) void ptyWrite(this.ptyId, data);
+  }
+
+  submitPrompt(text: string): void {
+    this.write(text);
+    setTimeout(() => this.write('\r'), SUBMIT_DELAY_MS);
   }
 
   /** Types `text` once the shell shows its first prompt (its first OSC 7 report), so rc files cannot eat it. */

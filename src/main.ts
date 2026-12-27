@@ -121,6 +121,7 @@ async function main(): Promise<void> {
       pane.claude = (pane.id !== null && all[pane.id]) || null;
       pane.sessionId = pane.claude?.status?.session_id ?? pane.sessionId;
       const after = pane.claude?.state ?? null;
+      if (after === 'done' && before !== 'done' && pane.queuedPrompt) sendQueuedPrompt(pane);
       if (canNotify && after !== before && (after === 'needs_you' || after === 'done') && !isWatching(pane)) {
         sendNotification({ title: `${pane.label}: ${STATE_LABELS[after]}`, body: pane.claude?.status?.session_name ?? 'Claude Code' });
       }
@@ -131,6 +132,23 @@ async function main(): Promise<void> {
       void appWindow.setBadgeCount(waiting || undefined);
     }
     if (!document.hidden) render();
+  }
+
+  function sendQueuedPrompt(pane: TermPane): void {
+    pane.submitPrompt(pane.queuedPrompt!);
+    pane.queuedPrompt = null;
+  }
+
+  /** Needs a live Claude session, so queued text never lands in a bare shell; empty text clears the queue. */
+  function queuePrompt(): void {
+    const pane = workspace.activePane;
+    if (!pane?.claude?.state) return showToast('Start claude in this pane first.');
+    palette.ask('Prompt to send when Claude is done…', 'Enter queue · empty Enter clears', (text) => {
+      pane.queuedPrompt = text.trim() || null;
+      if (pane.queuedPrompt && pane.claude?.state && !pane.isClaudeBusy) sendQueuedPrompt(pane);
+      render();
+      pane.focus();
+    }, pane.queuedPrompt ?? '');
   }
 
   // @step - 2 git and PR info for the panes on screen
@@ -289,6 +307,7 @@ async function main(): Promise<void> {
     { label: 'New tab', detail: '⌘T', run: () => workspace.newTab() },
     { label: 'Split pane', detail: '⌘D', run: () => workspace.split() },
     { label: 'Close pane or editor', detail: '⌘W', run: closeFocused },
+    { label: 'Queue prompt for when Claude is done', detail: '⌘J', run: queuePrompt },
     { label: 'Find in terminal', detail: '⌘F', run: () => workspace.activePane?.openSearch() },
     { label: 'Clear terminal', detail: '⌘K', run: () => workspace.activePane?.clear() },
     { label: 'Toggle sidebar', detail: '⌘B', run: toggleSidebar },
@@ -310,6 +329,7 @@ async function main(): Promise<void> {
     d: () => workspace.split(),
     w: closeFocused,
     b: toggleSidebar,
+    j: queuePrompt,
     f: () => workspace.activePane?.openSearch(),
     k: () => workspace.activePane?.clear(),
     '=': () => zoom(config.fontSize + 1),

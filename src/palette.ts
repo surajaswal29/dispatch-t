@@ -30,6 +30,7 @@ export class Palette {
   private results: Result[] = [];
   private selected = 0;
   private ran = false;
+  private answer: ((text: string) => void) | null = null;
 
   constructor(
     private readonly dialog: HTMLDialogElement,
@@ -49,16 +50,23 @@ export class Palette {
     });
   }
 
-  open(placeholder: string, hint: string, items: PaletteItem[]): void {
+  open(placeholder: string, hint: string, items: PaletteItem[], initialText = ''): void {
     this.items = items;
     this.fzf = new Fzf(items, { selector: (item) => item.label, limit: MAX_RESULTS });
     this.ran = false;
-    this.input.value = '';
+    this.answer = null;
+    this.input.value = initialText;
     this.input.placeholder = placeholder;
     this.hint.textContent = hint;
     if (!this.dialog.open) this.dialog.showModal();
     this.filter();
     this.input.focus();
+  }
+
+  /** Free-text mode: no list, Enter hands the typed text to `submit`. */
+  ask(placeholder: string, hint: string, submit: (text: string) => void, initialText = ''): void {
+    this.open(placeholder, hint, [], initialText);
+    this.answer = submit;
   }
 
   private filter(): void {
@@ -90,8 +98,15 @@ export class Palette {
       this.render();
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      this.run(this.selected, event.metaKey);
+      if (this.answer) this.submitAnswer(this.answer);
+      else this.run(this.selected, event.metaKey);
     }
+  }
+
+  private submitAnswer(submit: (text: string) => void): void {
+    this.ran = true;
+    this.dialog.close();
+    submit(this.input.value);
   }
 
   private run(index: number, withMod: boolean): void {
