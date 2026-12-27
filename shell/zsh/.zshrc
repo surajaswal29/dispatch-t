@@ -1,0 +1,32 @@
+ZDOTDIR=${CCTERM_USER_ZDOTDIR:-$HOME}
+[[ -f $ZDOTDIR/.zshrc ]] && source $ZDOTDIR/.zshrc
+# ZDOTDIR stays on the user's folder from here, so .zlogin and child shells see their real setup.
+unset CCTERM_ZDOTDIR
+
+# OSC 7 tells ccterm the current folder after every command (drives the file tree and git info).
+_ccterm_report_cwd() {
+  local p=${PWD//\%/%25}
+  printf '\e]7;file://%s%s\a' "$HOST" "${p// /%20}"
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _ccterm_report_cwd
+
+# `ls` (no options, folder arguments only) shows a one-level tree with folders first and
+# .gitignore applied; `lt` goes two levels (LT_DEPTH to change). `ls -la`, `ls *.ts` and
+# Claude Code's own shells (CLAUDECODE is set) keep plain ls so scripts and Claude see normal output.
+if [[ -o interactive && -z $CLAUDECODE ]] && (( $+commands[tree] )); then
+  ls() {
+    local arg
+    for arg in "$@"; do
+      if [[ $arg == -* || ! -d $arg ]]; then
+        command ls "$@"
+        return
+      fi
+    done
+    command tree -C --dirsfirst --gitignore -L 1 "$@"
+  }
+  lt() { command tree -C --dirsfirst --gitignore -L "${LT_DEPTH:-2}" "$@"; }
+fi
+
+# Claude sessions started here report status and state to ccterm; ~/.claude/settings.json stays untouched.
+alias claude='command claude --settings "$CCTERM_HOME/scripts/claude-settings.json"'

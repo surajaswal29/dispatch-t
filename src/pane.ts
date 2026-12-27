@@ -1,0 +1,213 @@
+import { Channel } from '@tauri-apps/api/core';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { Terminal } from '@xterm/xterm';
+
+import { ClaudePane, GitInfo, PrInfo, ptyKill, ptyResize, ptySpawn, ptyWrite } from './api.ts';
+import { Config } from './config.ts';
+import { findPathLinks, parseOsc7 } from './format.ts';
+import { TERMINAL_THEME } from './theme.ts';
+
+/** ESC + CR is what Option+Enter sends; Claude Code reads it as "new line" instead of "submit". */
+const NEWLINE_IN_PROMPT = '\x1b\r';
+
+export interface PaneEvents {
+  onFocus(pane: TermPane): void;
+  onExit(pane: TermPane): void;
+  onCwd(pane: TermPane): void;
+  onOpenPath(pane: TermPane, path: string, line: number | null): void;
+}
+
+/** One shell: an xterm view, its PTY, and what ccterm knows about it (folder, git, PR, Claude). */
+export class TermPane {
+  readonly el = document.createElement('section');
+  readonly bar = document.createElement('footer');
+  readonly term: Terminal;
+  private readonly fit = new FitAddon();
+  private readonly search = new SearchAddon();
+  private readonly searchForm = document.createElement('form');
+  private readonly resizeObserver: ResizeObserver;
+  private ptyId: number | null = null;
+
+  cwd: string;
+  git: GitInfo | null = null;
+  pr: PrInfo | null = null;
+  claude: ClaudePane | null = null;
+
+  constructor(
+    config: Config,
+    cwd: string,
+    private readonly events: PaneEvents,
+  ) {
+    this.cwd = cwd;
+    this.el.className = 'pane';
+    this.bar.className = 'pane-bar';
+    const view = document.createElement('div');
+    view.className = 'pane-term';
+    this.el.append(view, this.buildSearchForm(), this.bar);
+
+    this.term = new Terminal({
+      fontFamily: config.fontFamily,
+      fontSize: config.fontSize,
+      lineHeight: config.lineHeight,
+      cursorBlink: true,
+      macOptionIsMeta: config.optionIsMeta,
+      allowProposedApi: true,
+      scrollback: config.scrollback,
+      theme: TERMINAL_THEME,
+    });
+    this.term.loadAddon(this.fit);
+    this.term.loadAddon(this.search);
+    this.term.loadAddon(new Unicode11Addon());
+    this.term.unicode.activeVersion = '11';
+    this.term.loadAddon(new WebLinksAddon((event, uri) => event.metaKey && void openUrl(uri)));
+    this.registerPathLinks();
+    this.term.parser.registerOscHandler(7, (data) => this.handleCwdReport(data));
+    this.term.attachCustomKeyEventHandler((event) => this.handleKey(event));
+    this.term.open(view);
+    this.loadGpuRenderer();
+    this.term.textarea?.addEventListener('focus', () => this.events.onFocus(this));
+    this.term.onData((data) => this.write(data));
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(view);
+  }
+
+  get id(): number | null {
+    return this.ptyId;
+  }
+
+  /** Folder name shown in tabs and the sessions list. */
+  get label(): string {
+    const root = this.git?.root ?? this.cwd;
+    return this.claude?.status?.workspace?.git_worktree ?? root.split('/').pop() ?? root;
+  }
+
+  /** True while a Claude session here is mid-task, so closing the pane would cut it off. */
+  get isClaudeBusy(): boolean {
+    return this.claude?.state === 'working' || this.claude?.state === 'needs_you';
+  }
+
+  async start(): Promise<void> {
+    this.fit.fit();
+    const output = new Channel<ArrayBuffer>();
+    output.onmessage = (bytes) => {
+      if (bytes.byteLength === 0) this.events.onExit(this);
+      else this.term.write(new Uint8Array(bytes));
+    };
+    this.ptyId = await ptySpawn(this.cwd, this.term.cols, this.term.rows, output);
+  }
+
+  write(data: string): void {
+    if (this.ptyId !== null) void ptyWrite(this.ptyId, data);
+  }
+
+  focus(): void {
+    this.term.focus();
+  }
+
+  clear(): void {
+    this.term.clear();
+  }
+
+  setFontSize(size: number): void {
+    this.term.options.fontSize = size;
+    this.resize();
+  }
+
+  openSearch(): void {
+    this.searchForm.hidden = false;
+    const input = this.searchForm.querySelector('input')!;
+    input.select();
+    input.focus();
+  }
+
+  dispose(): void {
+    this.resizeObserver.disconnect();
+    if (this.ptyId !== null) void ptyKill(this.ptyId);
+    this.term.dispose();
+    this.el.remove();
+  }
+
+  private handleKey(event: KeyboardEvent): boolean {
+    if (event.key !== 'Enter' || !event.shiftKey || event.metaKey || event.ctrlKey) return true;
+    if (event.type === 'keydown') this.write(NEWLINE_IN_PROMPT);
+    return false;
+  }
+
+  private handleCwdReport(data: string): boolean {
+    const cwd = parseOsc7(data);
+    if (cwd && cwd !== this.cwd) {
+      this.cwd = cwd;
+      this.events.onCwd(this);
+    }
+    return true;
+  }
+
+  /** WebGL draws large outputs far faster; on failure or a lost GPU context xterm falls back to its DOM renderer. */
+  private loadGpuRenderer(): void {
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose());
+      this.term.loadAddon(webgl);
+    } catch (error) {
+      console.warn('WebGL renderer unavailable, using DOM renderer', error);
+    }
+  }
+
+  private resize(): void {
+    if (!this.el.isConnected || this.el.offsetWidth === 0) return;
+    this.fit.fit();
+    if (this.ptyId !== null) void ptyResize(this.ptyId, this.term.cols, this.term.rows);
+  }
+
+  /** Find bar: Enter = next, Shift+Enter = previous, Escape = close. */
+  private buildSearchForm(): HTMLFormElement {
+    const form = this.searchForm;
+    form.className = 'pane-search';
+    form.hidden = true;
+    form.innerHTML = `<input type="search" placeholder="Find" aria-label="Find in terminal" />
+      <button type="button" data-dir="prev" aria-label="Previous match">↑</button>
+      <button type="button" data-dir="next" aria-label="Next match">↓</button>`;
+    const input = form.querySelector('input')!;
+    const find = (backwards: boolean) =>
+      backwards ? this.search.findPrevious(input.value) : this.search.findNext(input.value);
+    form.onsubmit = (event) => event.preventDefault();
+    form.onclick = (event) => {
+      const dir = (event.target as HTMLElement).dataset.dir;
+      if (dir) find(dir === 'prev');
+    };
+    input.oninput = () => find(false);
+    input.onkeydown = (event) => {
+      if (event.key === 'Enter') find(event.shiftKey);
+      if (event.key === 'Escape') {
+        form.hidden = true;
+        this.search.clearDecorations();
+        this.term.clearSelection();
+        this.focus();
+      }
+    };
+    return form;
+  }
+
+  // shortcut: links are found per screen row, so a path wrapped across two rows is not clickable
+  private registerPathLinks(): void {
+    this.term.registerLinkProvider({
+      provideLinks: (row, callback) => {
+        const text = this.term.buffer.active.getLine(row - 1)?.translateToString(true) ?? '';
+        callback(
+          findPathLinks(text).map((link) => ({
+            text: link.text,
+            range: { start: { x: link.start + 1, y: row }, end: { x: link.start + link.text.length, y: row } },
+            decorations: { underline: true, pointerCursor: true },
+            activate: (event: MouseEvent) => event.metaKey && this.events.onOpenPath(this, link.path, link.line),
+          })),
+        );
+      },
+    });
+  }
+}

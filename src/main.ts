@@ -1,0 +1,351 @@
+import '@xterm/xterm/css/xterm.css';
+import 'bootstrap-icons/font/bootstrap-icons.css';
+import './styles.css';
+
+import { homeDir } from '@tauri-apps/api/path';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
+import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
+
+import { claudePanes, copyText, gitInfo, listFiles, prInfo, PrInfo, ptyReset } from './api.ts';
+import { renderBar, STATE_LABELS } from './bar.ts';
+import { loadConfig } from './config.ts';
+import { EditorPanel } from './editor.ts';
+import { FileTree } from './file-tree.ts';
+import { quotePaths, resolvePathCandidates } from './format.ts';
+import { MenuEntry, showMenu } from './menus.ts';
+import { Palette, PaletteItem } from './palette.ts';
+import { TermPane } from './pane.ts';
+import { renderChanges, renderSessions } from './sidebar.ts';
+import { makeResizer, setHtml, showToast, storage } from './ui.ts';
+import { Workspace } from './workspace.ts';
+
+const CLAUDE_REFRESH_MS = 1000;
+const GIT_REFRESH_MS = 4000;
+const PR_REFRESH_MS = 60_000;
+const CLOSE_CONFIRM_MS = 3000;
+const FONT_SIZE_RANGE = { min: 9, max: 28 };
+const TERMINAL_ONLY_SHORTCUTS = new Set(['f', 'k']);
+
+/**
+ * Runs `task` now and then every `ms`; a slow run delays the next one instead of overlapping it.
+ * Tasks pause while the window is hidden unless `whenHidden` is set.
+ */
+function every(ms: number, task: () => Promise<void>, whenHidden = false): void {
+  const loop = async () => {
+    if (whenHidden || !document.hidden) await task().catch(console.error);
+    setTimeout(loop, ms);
+  };
+  void loop();
+}
+
+const byId = (id: string) => document.getElementById(id)!;
+const prKey = (pane: TermPane) => (pane.git ? `${pane.git.root}@${pane.git.branch}` : '');
+
+async function main(): Promise<void> {
+  await ptyReset();
+  const config = await loadConfig();
+  const defaultFontSize = config.fontSize;
+  config.fontSize = storage.get('fontSize', defaultFontSize);
+  const home = (await homeDir()).replace(/\/$/, '');
+  const appWindow = getCurrentWindow();
+  const canNotify = (await isPermissionGranted()) || (await requestPermission()) === 'granted';
+
+  const editor = new EditorPanel(byId('editor'), config, home);
+  const palette = new Palette(byId('palette') as HTMLDialogElement, () => workspace.activePane?.focus());
+  const tree = new FileTree(byId('tree') as HTMLDivElement, {
+    open: (path) => void editor.openFile(path),
+    menu: (path, isDir) => void showMenu(fileMenu(path, isDir)),
+  });
+  makeResizer(byId('editor-resizer'), byId('editor'), 'editorWidth', 320, 'right');
+  makeResizer(byId('sidebar-resizer'), byId('sidebar'), 'sidebarWidth', 180, 'left');
+
+  const workspace = new Workspace(byId('tabs'), byId('stage'), config, config.startDir ?? home, {
+    onCwd: () => void refreshGit(),
+    onOpenPath: (pane, path, line) => void openPath(pane, path, line),
+    onActiveChange: () => {
+      renderSidebar();
+      void appWindow.setTitle(`${workspace.activePane?.label ?? 'ccterm'} — ccterm`);
+      void refreshGit();
+    },
+  });
+
+  async function openPath(pane: TermPane, path: string, line: number | null): Promise<void> {
+    const candidates = resolvePathCandidates(path, pane.cwd, pane.git?.root ?? null, home);
+    for (const [index, candidate] of candidates.entries()) {
+      if (await editor.openFile(candidate, line, index < candidates.length - 1)) return;
+    }
+  }
+
+  /** `@path` mention for Claude, relative to the pane's folder when the file is inside it. */
+  function mentionPath(path: string): void {
+    const pane = workspace.activePane;
+    if (!pane) return;
+    const relative = path.startsWith(`${pane.cwd}/`) ? path.slice(pane.cwd.length + 1) : path;
+    pane.write(`@${relative} `);
+    pane.focus();
+  }
+
+  function copy(text: string): void {
+    copyText(text).then(
+      () => showToast('Copied'),
+      (error: unknown) => showToast(`Copy failed: ${error}`),
+    );
+  }
+
+  function fileMenu(path: string, isDir: boolean): MenuEntry[] {
+    const root = workspace.activePane?.git?.root;
+    const relative = root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
+    return [
+      ...(isDir ? [] : [{ text: 'Open', action: () => void editor.openFile(path) }]),
+      { text: 'Mention in Claude (@path)', action: () => mentionPath(path) },
+      'separator',
+      { text: 'Copy path', action: () => copy(path) },
+      ...(relative ? [{ text: 'Copy relative path', action: () => copy(relative) }] : []),
+      { text: 'Reveal in Finder', action: () => void revealItemInDir(path) },
+    ];
+  }
+
+  // @step - 1 Claude state, notifications and Dock badge
+  const isWatching = (pane: TermPane) => document.hasFocus() && !document.hidden && pane === workspace.activePane;
+  let badgeCount = 0;
+
+  async function refreshClaude(): Promise<void> {
+    const all = await claudePanes();
+    for (const pane of workspace.panes) {
+      const before = pane.claude?.state ?? null;
+      pane.claude = (pane.id !== null && all[pane.id]) || null;
+      const after = pane.claude?.state ?? null;
+      if (canNotify && after !== before && (after === 'needs_you' || after === 'done') && !isWatching(pane)) {
+        sendNotification({ title: `${pane.label}: ${STATE_LABELS[after]}`, body: pane.claude?.status?.session_name ?? 'Claude Code' });
+      }
+    }
+    const waiting = workspace.panes.filter((p) => p.claude?.state === 'needs_you').length;
+    if (waiting !== badgeCount) {
+      badgeCount = waiting;
+      void appWindow.setBadgeCount(waiting || undefined);
+    }
+    if (!document.hidden) render();
+  }
+
+  // @step - 2 git and PR info for the panes on screen
+  async function refreshGit(): Promise<void> {
+    const panes = workspace.visiblePanes;
+    const cwds = [...new Set(panes.map((p) => p.cwd))];
+    const infos = new Map(await Promise.all(cwds.map(async (cwd) => [cwd, await gitInfo(cwd).catch(() => null)] as const)));
+    let branchChanged = false;
+    for (const pane of panes) {
+      const before = prKey(pane);
+      pane.git = infos.get(pane.cwd) ?? null;
+      branchChanged ||= prKey(pane) !== before;
+    }
+    render();
+    if (branchChanged) await refreshPr();
+  }
+
+  async function refreshPr(): Promise<void> {
+    const panes = workspace.visiblePanes.filter((p) => p.git);
+    const keys = [...new Set(panes.map(prKey))];
+    const prs = new Map<string, PrInfo | null>(
+      await Promise.all(
+        keys.map(async (key) => [key, await prInfo(key.slice(0, key.lastIndexOf('@'))).catch(() => null)] as const),
+      ),
+    );
+    for (const pane of panes) pane.pr = prs.get(prKey(pane)) ?? null;
+    render();
+  }
+
+  // @step - 3 rendering
+  let savedLayout = '';
+  function render(): void {
+    const now = Date.now() / 1000;
+    for (const pane of workspace.visiblePanes) setHtml(pane.bar, renderBar(pane, home, now));
+    workspace.renderTabs();
+    renderSidebar();
+    const layout = JSON.stringify(workspace.layout);
+    if (layout !== savedLayout) {
+      savedLayout = layout;
+      storage.set('layout', workspace.layout);
+    }
+  }
+
+  let treeSignature = '';
+  function renderSidebar(): void {
+    const sessionCount = renderSessions(byId('sessions'), workspace.panes, workspace.activePane);
+    byId('sessions-empty').hidden = sessionCount > 0;
+    const active = workspace.activePane;
+    const git = active?.git ?? null;
+    byId('changes-count').textContent = git?.files.length ? String(git.files.length) : '';
+    renderChanges(byId('changes'), git);
+    if (!active) return;
+    const signature = `${git?.root}\n${(git?.files ?? []).map((f) => `${f.status} ${f.path}`).join('\n')}`;
+    if (signature !== treeSignature) {
+      treeSignature = signature;
+      tree.setGitStatus(git?.root ?? null, git?.files ?? []);
+      void tree.refresh();
+    }
+    tree.setRoot(git?.root ?? active.cwd);
+  }
+
+  // @step - 4 clicks and context menus
+  byId('sessions').addEventListener('click', (event) => {
+    const id = Number((event.target as HTMLElement).closest<HTMLElement>('[data-pane-id]')?.dataset.paneId);
+    const pane = workspace.panes.find((p) => p.id === id);
+    if (pane) workspace.focusPane(pane);
+  });
+  const changedFileAt = (event: Event) => {
+    const index = Number((event.target as HTMLElement).closest<HTMLElement>('[data-index]')?.dataset.index);
+    const git = workspace.activePane?.git;
+    const file = git?.files[index];
+    return git && file ? { root: git.root, file } : null;
+  };
+  byId('changes').addEventListener('click', (event) => {
+    const changed = changedFileAt(event);
+    if (changed) void editor.openDiff(changed.root, changed.file);
+  });
+  byId('changes').addEventListener('contextmenu', (event) => {
+    const changed = changedFileAt(event);
+    if (!changed) return;
+    event.preventDefault();
+    const path = `${changed.root}/${changed.file.path}`;
+    void showMenu([
+      { text: 'Open diff', action: () => void editor.openDiff(changed.root, changed.file) },
+      ...fileMenu(path, false),
+    ]);
+  });
+  byId('stage').addEventListener('click', (event) => {
+    const url = (event.target as HTMLElement).closest<HTMLElement>('[data-url]')?.dataset.url;
+    if (url) void openUrl(url);
+  });
+  byId('stage').addEventListener('contextmenu', (event) => {
+    const pane = workspace.activePane;
+    if (!pane || !(event.target as HTMLElement).closest('.pane-term')) return;
+    event.preventDefault();
+    const selection = pane.term.getSelection();
+    void showMenu([
+      ...(selection ? [{ text: 'Copy', action: () => copy(selection) }, 'separator' as const] : []),
+      { text: 'Find…', action: () => pane.openSearch() },
+      { text: 'Clear', action: () => pane.clear() },
+      'separator',
+      { text: 'Split pane', action: () => workspace.split() },
+      { text: 'Close pane', action: closeFocused },
+    ]);
+  });
+
+  // @step - 5 commands, quick open and shortcuts
+  let closeArmedFor: TermPane | null = null;
+  function closeFocused(): void {
+    if (editor.isOpen && editor.el.contains(document.activeElement)) {
+      if (editor.close()) workspace.activePane?.focus();
+      return;
+    }
+    const pane = workspace.activePane;
+    if (pane?.isClaudeBusy && closeArmedFor !== pane) {
+      closeArmedFor = pane;
+      setTimeout(() => (closeArmedFor = null), CLOSE_CONFIRM_MS);
+      return showToast('Claude is still working in this pane. Press Cmd+W again to close it.');
+    }
+    closeArmedFor = null;
+    workspace.closePane(pane);
+  }
+
+  function zoom(size: number): void {
+    config.fontSize = Math.min(FONT_SIZE_RANGE.max, Math.max(FONT_SIZE_RANGE.min, size));
+    storage.set('fontSize', config.fontSize);
+    for (const pane of workspace.panes) pane.setFontSize(config.fontSize);
+    showToast(`Font size ${config.fontSize}`);
+  }
+
+  async function quickOpen(): Promise<void> {
+    const pane = workspace.activePane;
+    const root = pane?.git?.root;
+    if (!root) return showToast('Quick open works inside a git repo.');
+    const files = await listFiles(root);
+    palette.open(`Open file in ${pane.label}…`, 'Enter open · ⌘Enter mention in Claude', files.map((relative) => ({
+      label: relative,
+      run: (withMod) => (withMod ? mentionPath(`${root}/${relative}`) : void editor.openFile(`${root}/${relative}`)),
+    })));
+  }
+
+  function toggleSidebar(): void {
+    const sidebar = byId('sidebar');
+    sidebar.hidden = !sidebar.hidden;
+    byId('sidebar-toggle').setAttribute('aria-expanded', String(!sidebar.hidden));
+  }
+  byId('sidebar-toggle').addEventListener('click', toggleSidebar);
+  byId('tree-collapse').addEventListener('click', () => tree.collapseAll());
+  byId('tree-refresh').addEventListener('click', () => void tree.refresh());
+
+  const help = byId('help') as HTMLDialogElement;
+  help.addEventListener('close', () => workspace.activePane?.focus());
+
+  const commands: PaletteItem[] = [
+    { label: 'Quick open file', detail: '⌘P', run: () => void quickOpen() },
+    { label: 'New tab', detail: '⌘T', run: () => workspace.newTab() },
+    { label: 'Split pane', detail: '⌘D', run: () => workspace.split() },
+    { label: 'Close pane or editor', detail: '⌘W', run: closeFocused },
+    { label: 'Find in terminal', detail: '⌘F', run: () => workspace.activePane?.openSearch() },
+    { label: 'Clear terminal', detail: '⌘K', run: () => workspace.activePane?.clear() },
+    { label: 'Toggle sidebar', detail: '⌘B', run: toggleSidebar },
+    { label: 'Collapse all folders', run: () => tree.collapseAll() },
+    { label: 'Font bigger', detail: '⌘=', run: () => zoom(config.fontSize + 1) },
+    { label: 'Font smaller', detail: '⌘-', run: () => zoom(config.fontSize - 1) },
+    { label: 'Font reset', detail: '⌘0', run: () => zoom(defaultFontSize) },
+    { label: 'Open PR in browser', run: () => (workspace.activePane?.pr ? void openUrl(workspace.activePane.pr.url) : showToast('No PR for this branch.')) },
+    { label: 'Copy branch name', run: () => (workspace.activePane?.git?.branch ? copy(workspace.activePane.git.branch) : showToast('Not in a git repo.')) },
+    { label: 'Refresh git, PR and files', run: () => void refreshGit().then(refreshPr).then(() => tree.refresh()) },
+    { label: 'Show shortcuts', detail: '⌘/', run: () => help.showModal() },
+  ];
+  const openCommands = () => palette.open('Run a command…', 'Enter run', commands);
+
+  const shortcuts: Record<string, () => void> = {
+    p: () => void quickOpen(),
+    P: openCommands,
+    t: () => workspace.newTab(),
+    d: () => workspace.split(),
+    w: closeFocused,
+    b: toggleSidebar,
+    f: () => workspace.activePane?.openSearch(),
+    k: () => workspace.activePane?.clear(),
+    '=': () => zoom(config.fontSize + 1),
+    '+': () => zoom(config.fontSize + 1),
+    '-': () => zoom(config.fontSize - 1),
+    '0': () => zoom(defaultFontSize),
+    '/': () => (help.open ? help.close() : help.showModal()),
+    ']': () => workspace.cyclePane(1),
+    '[': () => workspace.cyclePane(-1),
+  };
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (!event.metaKey || event.altKey || event.ctrlKey) return;
+      const key = event.shiftKey && event.key.toLowerCase() === 'p' ? 'P' : event.key.toLowerCase();
+      if (TERMINAL_ONLY_SHORTCUTS.has(key) && editor.el.contains(document.activeElement)) return;
+      const action = /^[1-9]$/.test(key) ? () => workspace.selectTab(Number(key) - 1) : shortcuts[key];
+      if (!action) return;
+      event.preventDefault();
+      event.stopPropagation();
+      action();
+    },
+    true,
+  );
+
+  // @step - 6 drag and drop, visibility, startup
+  void getCurrentWebview().onDragDropEvent((event) => {
+    if (event.payload.type === 'drop') workspace.activePane?.write(`${quotePaths(event.payload.paths)} `);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refreshGit();
+  });
+
+  const layout = storage.get<string[][]>('layout', []).filter((cwds) => cwds.length > 0);
+  for (const cwds of layout.length ? layout : [[]]) workspace.newTab(cwds);
+  workspace.selectTab(0);
+
+  every(CLAUDE_REFRESH_MS, refreshClaude, true);
+  every(GIT_REFRESH_MS, refreshGit);
+  every(PR_REFRESH_MS, refreshPr);
+}
+
+void main();

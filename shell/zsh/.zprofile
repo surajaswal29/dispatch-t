@@ -1,0 +1,3 @@
+ZDOTDIR=${CCTERM_USER_ZDOTDIR:-$HOME}
+[[ -f $ZDOTDIR/.zprofile ]] && source $ZDOTDIR/.zprofile
+ZDOTDIR=$CCTERM_ZDOTDIR

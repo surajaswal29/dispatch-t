@@ -1,0 +1,108 @@
+export interface PathLink {
+  start: number;
+  text: string;
+  path: string;
+  line: number | null;
+}
+
+const PATH_PATTERN = /(?:~|\.{1,2})?\/?[\w@.+-]+(?:\/[\w@.+-]+)+(?::\d+)?|\b[\w.+-]+\.[a-z]{1,5}:\d+/g;
+const URL_PREFIX = /[a-z]+:\/\/\S*$/i;
+
+/** File paths in a terminal line, like `src/a.ts`, `/abs/path`, `~/x/y` or `a.ts:12`. */
+export function findPathLinks(lineText: string): PathLink[] {
+  const links: PathLink[] = [];
+  for (const match of lineText.matchAll(PATH_PATTERN)) {
+    const start = match.index ?? 0;
+    if (URL_PREFIX.test(lineText.slice(0, start + 1))) continue;
+    const text = match[0].replace(/[.:]+$/, '');
+    const [, path, line] = /^(.*?)(?::(\d+))?$/.exec(text) ?? [];
+    links.push({ start, text, path, line: line ? Number(line) : null });
+  }
+  return links;
+}
+
+/** Turns a path printed in a pane into absolute candidates, most likely first. */
+export function resolvePathCandidates(path: string, cwd: string, root: string | null, home: string): string[] {
+  if (path.startsWith('/')) return [path];
+  if (path.startsWith('~/')) return [home + path.slice(1)];
+  const relative = path.replace(/^\.\//, '');
+  const bases = root && root !== cwd ? [cwd, root] : [cwd];
+  return bases.map((base) => `${base}/${relative}`);
+}
+
+/** Folder path from an OSC 7 payload such as `file://host/Users/me/my%20dir`. */
+export function parseOsc7(data: string): string | null {
+  const match = /^file:\/\/[^/]*(\/.*)$/.exec(data);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+/** The parts of a VS Code icon theme manifest used to pick an icon. */
+export interface IconManifest {
+  file: string;
+  folder: string;
+  folderExpanded: string;
+  fileNames: Record<string, string>;
+  fileExtensions: Record<string, string>;
+  folderNames: Record<string, string>;
+  folderNamesExpanded: Record<string, string>;
+}
+
+/**
+ * Icon name for a file or folder, matched the way VS Code does it: exact name first, then the
+ * longest extension (`a.spec.ts` tries `spec.ts` before `ts`), then the default icon.
+ */
+export function resolveIconName(manifest: IconManifest, name: string, isDir: boolean, expanded: boolean): string {
+  const lower = name.toLowerCase();
+  if (isDir) {
+    return expanded
+      ? (manifest.folderNamesExpanded[lower] ?? manifest.folderExpanded)
+      : (manifest.folderNames[lower] ?? manifest.folder);
+  }
+  if (manifest.fileNames[lower]) return manifest.fileNames[lower];
+  const parts = lower.split('.');
+  for (let i = 1; i < parts.length; i++) {
+    const icon = manifest.fileExtensions[parts.slice(i).join('.')];
+    if (icon) return icon;
+  }
+  return manifest.file;
+}
+
+/** Dropped files as shell-safe arguments, e.g. `'/a/my shot.png' '/b/it'\''s.ts'`. */
+export function quotePaths(paths: string[]): string {
+  return paths.map((path) => `'${path.replace(/'/g, `'\\''`)}'`).join(' ');
+}
+
+export function shortenHome(path: string, home: string): string {
+  return home && path.startsWith(home) ? `~${path.slice(home.length)}` : path;
+}
+
+export function formatCost(usd: number | undefined): string {
+  if (usd === undefined) return '';
+  return usd < 10 ? `$${usd.toFixed(2)}` : `$${Math.round(usd)}`;
+}
+
+/** Minutes until the prompt cache expires, or null when it is cold or unknown. */
+export function cacheMinutesLeft(expiresAt: number | undefined, nowSeconds: number): number | null {
+  if (!expiresAt || expiresAt <= nowSeconds) return null;
+  return Math.ceil((expiresAt - nowSeconds) / 60);
+}
+
+export function levelClass(percent: number | undefined, warn: number, danger: number): string {
+  if (percent === undefined) return '';
+  if (percent >= danger) return 'danger';
+  return percent >= warn ? 'warn' : '';
+}
+
+const WORKTREE_COLORS = ['green', 'red', 'magenta', 'blue', 'yellow', 'cyan', 'orange'];
+
+/** Stable colour per repo folder, so each worktree keeps its colour across tabs and restarts. */
+export function colorFor(key: string): string {
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return WORKTREE_COLORS[hash % WORKTREE_COLORS.length];
+}

@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  cacheMinutesLeft,
+  findPathLinks,
+  parseOsc7,
+  quotePaths,
+  resolveIconName,
+  resolvePathCandidates,
+} from './format.ts';
+
+test('picks icons by exact name, then longest extension, then default', () => {
+  const manifest = {
+    file: 'file',
+    folder: 'folder',
+    folderExpanded: 'folder-open',
+    fileNames: { 'package.json': 'nodejs' },
+    fileExtensions: { ts: 'typescript', 'spec.ts': 'test-ts', js: 'javascript' },
+    folderNames: { src: 'folder-src' },
+    folderNamesExpanded: { src: 'folder-src-open' },
+  };
+  assert.equal(resolveIconName(manifest, 'Package.json', false, false), 'nodejs');
+  assert.equal(resolveIconName(manifest, 'pty.spec.ts', false, false), 'test-ts');
+  assert.equal(resolveIconName(manifest, 'main.ts', false, false), 'typescript');
+  assert.equal(resolveIconName(manifest, '.eslintrc.js', false, false), 'javascript');
+  assert.equal(resolveIconName(manifest, 'Makefile', false, false), 'file');
+  assert.equal(resolveIconName(manifest, 'src', true, false), 'folder-src');
+  assert.equal(resolveIconName(manifest, 'src', true, true), 'folder-src-open');
+  assert.equal(resolveIconName(manifest, 'misc', true, true), 'folder-open');
+});
+
+test('quotes dropped paths for the shell', () => {
+  assert.equal(quotePaths(['/a/my shot.png', "/b/it's.ts"]), `'/a/my shot.png' '/b/it'\\''s.ts'`);
+});
+
+test('finds file paths with optional line numbers', () => {
+  const links = findPathLinks('Edited server/src/a.ts:42 and ./b/c.tsx, see ~/x/y.md.');
+  assert.deepEqual(
+    links.map(({ path, line }) => [path, line]),
+    [
+      ['server/src/a.ts', 42],
+      ['./b/c.tsx', null],
+      ['~/x/y.md', null],
+    ],
+  );
+  assert.equal(links[0].start, 7);
+});
+
+test('finds bare file names only when they carry a line number', () => {
+  assert.deepEqual(
+    findPathLinks('error in lib.rs:12 near main.ts').map((l) => l.text),
+    ['lib.rs:12'],
+  );
+});
+
+test('skips URLs', () => {
+  assert.deepEqual(findPathLinks('PR https://github.com/org/repo/pull/1 is open'), []);
+});
+
+test('resolves relative paths against cwd, then repo root', () => {
+  assert.deepEqual(resolvePathCandidates('./src/a.ts', '/r/client', '/r', '/home/me'), [
+    '/r/client/src/a.ts',
+    '/r/src/a.ts',
+  ]);
+  assert.deepEqual(resolvePathCandidates('~/n.md', '/r', '/r', '/home/me'), ['/home/me/n.md']);
+  assert.deepEqual(resolvePathCandidates('/abs.ts', '/r', null, '/home/me'), ['/abs.ts']);
+});
+
+test('decodes OSC 7 folder reports', () => {
+  assert.equal(parseOsc7('file://mac.local/Users/me/my%20dir'), '/Users/me/my dir');
+  assert.equal(parseOsc7('file:///tmp'), '/tmp');
+  assert.equal(parseOsc7('garbage'), null);
+});
+
+test('cache countdown is null once expired', () => {
+  assert.equal(cacheMinutesLeft(1000 + 61, 1000), 2);
+  assert.equal(cacheMinutesLeft(1000, 1000), null);
+  assert.equal(cacheMinutesLeft(undefined, 1000), null);
+});

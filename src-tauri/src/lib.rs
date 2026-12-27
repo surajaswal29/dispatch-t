@@ -1,0 +1,64 @@
+mod files;
+mod git;
+mod pty;
+
+use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Wry};
+
+/// App and Edit menus only. The default menu's Close Window (Cmd+W) would close the whole app
+/// instead of the focused pane; the Edit menu keeps copy and paste working in the web view.
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let app_menu = Submenu::with_items(
+        app,
+        "ccterm",
+        true,
+        &[&PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::quit(app, None)?],
+    )?;
+    let edit_menu = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&app_menu, &edit_menu])
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    files::clear_state_dir();
+    tauri::Builder::default()
+        .setup(|app| {
+            app.set_menu(build_menu(app.handle())?)?;
+            Ok(())
+        })
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .manage(pty::Panes::default())
+        .invoke_handler(tauri::generate_handler![
+            pty::pty_spawn,
+            pty::pty_write,
+            pty::pty_resize,
+            pty::pty_kill,
+            pty::pty_reset,
+            git::git_info,
+            git::pr_info,
+            git::git_head_file,
+            git::list_files,
+            files::read_dir,
+            files::read_text,
+            files::write_text,
+            files::read_config,
+            files::claude_panes,
+            files::copy_text,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

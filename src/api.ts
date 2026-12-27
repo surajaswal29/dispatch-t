@@ -1,0 +1,74 @@
+import { Channel, invoke } from '@tauri-apps/api/core';
+
+export interface ChangedFile {
+  path: string;
+  status: string;
+}
+
+export interface GitInfo {
+  root: string;
+  branch: string;
+  added: number;
+  removed: number;
+  files: ChangedFile[];
+}
+
+export interface PrInfo {
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  review: string;
+  checks: '' | 'pass' | 'pending' | 'fail';
+}
+
+export interface DirEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+}
+
+/** The JSON Claude Code sends to its status line command (only the fields ccterm shows). */
+export interface ClaudeStatus {
+  cwd?: string;
+  session_name?: string;
+  model?: { display_name?: string };
+  effort?: { level?: string };
+  workspace?: { git_worktree?: string };
+  cost?: { total_cost_usd?: number };
+  context_window?: { used_percentage?: number };
+  rate_limits?: {
+    five_hour?: { used_percentage?: number };
+    seven_day?: { used_percentage?: number };
+  };
+  prompt_cache?: { warm?: boolean; expires_at?: number };
+}
+
+export type ClaudeState = 'working' | 'needs_you' | 'done' | 'idle';
+
+export interface ClaudePane {
+  status: ClaudeStatus | null;
+  state: ClaudeState | null;
+  state_at: number | null;
+}
+
+export const ptySpawn = (cwd: string | null, cols: number, rows: number, onData: Channel<ArrayBuffer>) =>
+  invoke<number>('pty_spawn', { cwd, cols, rows, onData });
+export const ptyWrite = (id: number, data: string) => invoke<void>('pty_write', { id, data });
+export const ptyResize = (id: number, cols: number, rows: number) => invoke<void>('pty_resize', { id, cols, rows });
+export const ptyKill = (id: number) => invoke<void>('pty_kill', { id });
+export const ptyReset = () => invoke<void>('pty_reset');
+
+export const gitInfo = (cwd: string) => invoke<GitInfo | null>('git_info', { cwd });
+export const prInfo = (cwd: string) => invoke<PrInfo | null>('pr_info', { cwd });
+export const gitHeadFile = (root: string, path: string) => invoke<string>('git_head_file', { root, path });
+
+export const readDir = (path: string) => invoke<DirEntry[]>('read_dir', { path });
+export const readText = (path: string) => invoke<string>('read_text', { path });
+export const writeText = (path: string, content: string) => invoke<void>('write_text', { path, content });
+export const readConfig = () => invoke<string>('read_config');
+
+export const listFiles = (root: string) => invoke<string[]>('list_files', { root });
+export const copyText = (text: string) => invoke<void>('copy_text', { text });
+
+export const claudePanes = () => invoke<Record<string, ClaudePane>>('claude_panes');

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ccterm</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <div id="app">
+      <aside id="sidebar" aria-label="Sidebar">
+        <section class="side-section sessions-section">
+          <h2>Claude sessions</h2>
+          <p id="sessions-empty" class="empty">Run <code>claude</code> in a pane.</p>
+          <div id="sessions"></div>
+        </section>
+        <section class="side-section changes-section">
+          <h2>Changes <span id="changes-count"></span></h2>
+          <div id="changes"></div>
+        </section>
+        <section class="side-section tree-section">
+          <h2 class="section-header">
+            Files
+            <span class="section-actions">
+              <button id="tree-refresh" class="icon-button" title="Refresh files" aria-label="Refresh files"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
+              <button id="tree-collapse" class="icon-button" title="Collapse all folders" aria-label="Collapse all folders"><i class="bi bi-arrows-collapse" aria-hidden="true"></i></button>
+            </span>
+          </h2>
+          <div id="tree" aria-label="Files"></div>
+        </section>
+        <div id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar"></div>
+      </aside>
+      <main id="main">
+        <div id="topbar">
+          <button id="sidebar-toggle" class="icon-button" title="Toggle sidebar (⌘B)" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true"><i class="bi bi-layout-sidebar" aria-hidden="true"></i></button>
+          <nav id="tabs" aria-label="Tabs"></nav>
+        </div>
+        <div id="stage"></div>
+      </main>
+      <aside id="editor" aria-label="Editor" hidden>
+        <div id="editor-resizer" role="separator" aria-orientation="vertical" aria-label="Resize editor"></div>
+      </aside>
+    </div>
+
+    <div id="toast" role="status" hidden></div>
+
+    <dialog id="palette" aria-label="Picker">
+      <input type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" autocomplete="off" spellcheck="false" />
+      <ul id="palette-list" role="listbox"></ul>
+      <p class="palette-hint"></p>
+    </dialog>
+
+    <dialog id="help" aria-labelledby="help-title">
+      <h2 id="help-title">Shortcuts</h2>
+      <table>
+        <tbody>
+          <tr><th scope="row"><kbd>⌘P</kbd></th><td>Quick open a file (⌘Enter mentions it in Claude)</td></tr>
+          <tr><th scope="row"><kbd>⌘⇧P</kbd></th><td>All commands</td></tr>
+          <tr><th scope="row">Right-click</th><td>Menus on files, changes and the terminal</td></tr>
+          <tr><th scope="row"><kbd>⌘T</kbd> / <kbd>⌘D</kbd></th><td>New tab / split pane (drag the divider to resize)</td></tr>
+          <tr><th scope="row"><kbd>⌘W</kbd></th><td>Close editor or pane (asks again if Claude is working)</td></tr>
+          <tr><th scope="row"><kbd>⌘1–9</kbd>, <kbd>⌘[</kbd> <kbd>⌘]</kbd></th><td>Go to tab, previous / next pane</td></tr>
+          <tr><th scope="row"><kbd>⌘F</kbd> / <kbd>⌘K</kbd></th><td>Find in terminal / clear</td></tr>
+          <tr><th scope="row"><kbd>⌘=</kbd> <kbd>⌘-</kbd> <kbd>⌘0</kbd></th><td>Font bigger / smaller / reset</td></tr>
+          <tr><th scope="row"><kbd>⌘B</kbd></th><td>Toggle sidebar</td></tr>
+          <tr><th scope="row"><kbd>⇧Enter</kbd></th><td>New line in the Claude prompt</td></tr>
+          <tr><th scope="row"><kbd>⌘</kbd>+click</th><td>Open a link, or a file path in the editor</td></tr>
+          <tr><th scope="row">Drop files</th><td>Pastes their quoted paths (screenshots for Claude)</td></tr>
+          <tr><th scope="row"><kbd>⌘S</kbd></th><td>Save in the editor</td></tr>
+        </tbody>
+      </table>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+  </body>
+</html>

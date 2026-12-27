@@ -1,0 +1,14 @@
+{
+  "statusLine": {
+    "type": "command",
+    "command": "\"$CCTERM_HOME/scripts/ccterm-statusline.sh\""
+  },
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" idle" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" working" }] }],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" working" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" needs_you" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" done" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" end" }] }]
+  }
+}

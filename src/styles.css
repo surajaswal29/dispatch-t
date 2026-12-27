@@ -1,0 +1,741 @@
+/* Tokyo Night; keep in step with TOKYO_NIGHT in src/theme.ts. */
+:root {
+  --bg: #1a1b26;
+  --bg-raised: #16161e;
+  --bg-hover: #292e42;
+  --bg-active: #283457;
+  --border: #101014;
+  --text: #c0caf5;
+  --text-dim: #737aa2;
+  --accent: #7aa2f7;
+  --green: #9ece6a;
+  --red: #f7768e;
+  --yellow: #e0af68;
+  --magenta: #bb9af7;
+  --blue: #7aa2f7;
+  --cyan: #7dcfff;
+  --orange: #ff9e64;
+  --ui-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  --mono: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px var(--ui-font);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#app {
+  display: flex;
+  height: 100vh;
+}
+
+/* Sidebar */
+#sidebar {
+  width: 260px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  background: var(--bg-raised);
+  min-height: 0;
+}
+
+.side-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sessions-section,
+.changes-section {
+  max-height: 30%;
+}
+
+.tree-section {
+  flex: 1;
+}
+
+.side-section h2 {
+  margin: 0;
+  padding: 10px 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+#sessions,
+#changes {
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+
+.empty {
+  margin: 0 12px 8px;
+  color: var(--text-dim);
+}
+
+.session,
+.change {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session:hover,
+.change:hover {
+  background: var(--bg-hover);
+}
+
+.session.active {
+  background: var(--bg-hover);
+}
+
+.session-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.session-name small {
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-meta {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.change {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.change-status {
+  display: inline-block;
+  width: 22px;
+  font-weight: 600;
+}
+
+.s-M {
+  color: var(--yellow);
+}
+.s-A,
+.s-U {
+  color: var(--green);
+}
+.s-D {
+  color: var(--red);
+}
+.s-R {
+  color: var(--blue);
+}
+
+/* File tree (Wunderbaum). No overflow rule on #tree: Wunderbaum scrolls through this same
+   element with its own `overflow-y: scroll`, and an id rule here would switch scrolling off. */
+#tree {
+  flex: 1;
+  min-height: 0;
+}
+
+div.wunderbaum {
+  --wb-font-stack: var(--ui-font);
+  --wb-node-text-color: var(--text);
+  --wb-background-color: var(--bg-raised);
+  --wb-alternate-row-color: var(--bg-raised);
+  --wb-alternate-row-color-hover: var(--bg-hover);
+  --wb-hover-color: var(--bg-hover);
+  --wb-active-color: var(--bg-active);
+  --wb-active-hover-color: var(--bg-active);
+  --wb-active-color-grayscale: var(--bg-hover);
+  --wb-active-hover-color-grayscale: var(--bg-hover);
+  --wb-active-border-color: transparent;
+  --wb-active-border-color-grayscale: transparent;
+  --wb-focus-border-color: var(--accent);
+  --wb-border-color: transparent;
+  --wb-dim-color: var(--text-dim);
+  --wb-row-outer-height: 22px;
+  --wb-row-inner-height: 20px;
+  border: 0;
+  font-size: 12px;
+}
+
+div.wunderbaum span.wb-node i.wb-icon {
+  margin-right: 4px;
+  color: var(--text-dim);
+  background-size: 16px 16px;
+  background-position: center;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 6px;
+}
+
+.section-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.icon-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+div.wunderbaum div.wb-row.git-M span.wb-title {
+  color: var(--yellow);
+}
+div.wunderbaum div.wb-row.git-A span.wb-title,
+div.wunderbaum div.wb-row.git-U span.wb-title {
+  color: var(--green);
+}
+div.wunderbaum div.wb-row.git-D span.wb-title {
+  color: var(--red);
+  text-decoration: line-through;
+}
+div.wunderbaum div.wb-row.git-R span.wb-title {
+  color: var(--blue);
+}
+div.wunderbaum div.wb-row.git-dir span.wb-title::after {
+  content: ' •';
+  color: var(--yellow);
+}
+
+#sidebar {
+  position: relative;
+}
+
+#sidebar-resizer {
+  position: absolute;
+  right: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+
+#sidebar-resizer:hover {
+  background: var(--accent);
+  opacity: 0.4;
+}
+
+/* Pane dividers (Split.js) */
+.gutter {
+  flex: none;
+  background: var(--border);
+  cursor: col-resize;
+}
+
+.gutter:hover {
+  background: var(--accent);
+}
+
+/* Quick open and command picker */
+#palette {
+  width: min(640px, 90vw);
+  margin-top: 12vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.5);
+}
+
+#palette::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+#palette input {
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: 13px var(--ui-font);
+  outline: none;
+}
+
+#palette-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+#palette-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 14px;
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#palette-list li[aria-selected='true'] {
+  background: var(--bg-active);
+}
+
+#palette-list mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+#palette-list small {
+  color: var(--text-dim);
+}
+
+.palette-hint {
+  margin: 0;
+  padding: 6px 14px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+/* Tabs and panes */
+#main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+#topbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+#sidebar-toggle {
+  margin-bottom: 4px;
+}
+
+#tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px 6px 0 0;
+  border-top: 2px solid transparent;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.tab.active {
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.tab.add {
+  color: var(--text-dim);
+}
+
+.color-green {
+  border-top-color: var(--green);
+}
+.color-red {
+  border-top-color: var(--red);
+}
+.color-magenta {
+  border-top-color: var(--magenta);
+}
+.color-blue {
+  border-top-color: var(--blue);
+}
+.color-yellow {
+  border-top-color: var(--yellow);
+}
+.color-cyan {
+  border-top-color: var(--cyan);
+}
+.color-orange {
+  border-top-color: var(--orange);
+}
+
+.tab-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.tab-dot.state-working {
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.tab-dot.state-needs_you {
+  background: var(--orange);
+}
+.tab-dot.state-done {
+  background: var(--green);
+}
+.tab-dot.state-idle {
+  background: var(--text-dim);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+#stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.tab-panes {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+
+.pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  opacity: 0.75;
+}
+
+.pane:last-child {
+  border-right: 0;
+}
+
+.pane.active {
+  opacity: 1;
+}
+
+.pane-term {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Padding lives on .xterm because FitAddon subtracts that element's padding; padding on the
+   parent (with border-box sizing) made it fit one column and row too many and show a scrollbar. */
+.pane-term .xterm {
+  height: 100%;
+  padding: 6px 0 0 8px;
+}
+
+/* Pane info bar */
+.pane-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.bar-left,
+.bar-right {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.item {
+  color: var(--text-dim);
+}
+
+.item.dir {
+  color: var(--blue);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item.branch {
+  color: var(--green);
+}
+
+.add {
+  color: var(--green);
+  font-weight: 500;
+}
+.del {
+  color: var(--red);
+  font-weight: 500;
+}
+
+.item.pr {
+  color: var(--text);
+  text-decoration: underline dotted;
+}
+.checks-pass {
+  color: var(--green) !important;
+}
+.checks-pending {
+  color: var(--yellow) !important;
+}
+.checks-fail {
+  color: var(--red) !important;
+}
+
+.item.model {
+  color: var(--text);
+}
+
+.item.warn {
+  color: var(--yellow);
+}
+.item.danger {
+  color: var(--red);
+}
+.item.cold {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.item.state-working {
+  color: var(--accent);
+}
+.item.state-needs_you {
+  color: var(--orange);
+  font-weight: 600;
+}
+.item.state-done {
+  color: var(--green);
+}
+
+/* Editor panel */
+#editor {
+  width: 45%;
+  min-width: 320px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+}
+
+#editor header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+#editor header > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#editor .path {
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#editor .flags {
+  color: var(--yellow);
+}
+
+#editor header button {
+  font-size: 16px;
+  color: var(--text-dim);
+  padding: 0 4px;
+}
+
+.editor-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.editor-host {
+  position: absolute;
+  inset: 0;
+}
+
+#editor {
+  position: relative;
+}
+
+#editor-resizer {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+
+#editor-resizer:hover {
+  background: var(--accent);
+  opacity: 0.4;
+}
+
+.pane {
+  position: relative;
+}
+
+.pane-search {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
+}
+
+.pane-search input {
+  width: 200px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.pane-search button {
+  padding: 0 6px;
+  color: var(--text-dim);
+}
+
+#toast {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
+}
+
+#help {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px 20px;
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+#help::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+#help h2 {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+#help th {
+  padding: 4px 16px 4px 0;
+  text-align: left;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+#help td {
+  color: var(--text-dim);
+}
+
+#help kbd {
+  font-family: var(--mono);
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+#help form {
+  margin-top: 12px;
+  text-align: right;
+}
+
+#help form button {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
