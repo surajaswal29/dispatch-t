@@ -159,8 +159,17 @@ export class EditorPanel {
   private toggleDiffLayout(): void {
     this.sideBySide = !this.sideBySide;
     storage.set('diffSideBySide', this.sideBySide);
-    this.diff?.updateOptions({ renderSideBySide: this.sideBySide });
+    this.applyDiffLayout();
     this.renderLayoutButton();
+  }
+
+  /**
+   * In inline mode Monaco keeps the HEAD side as a narrow strip of its own line numbers next to the
+   * file's, which reads as a doubled gutter; turning those off leaves one column of current numbers.
+   */
+  private applyDiffLayout(): void {
+    this.diff?.updateOptions({ renderSideBySide: this.sideBySide });
+    this.diff?.getOriginalEditor().updateOptions({ lineNumbers: this.sideBySide ? 'on' : 'off' });
   }
 
   private renderLayoutButton(): void {
@@ -324,8 +333,9 @@ export class EditorPanel {
       ...this.options(),
       theme: MONACO_THEME_NAME,
       originalEditable: false,
-      renderSideBySide: this.sideBySide,
+      useInlineViewWhenSpaceIsLimited: false,
     });
+    this.applyDiffLayout();
     this.addCommands(this.diff.getModifiedEditor());
     return this.diff;
   }

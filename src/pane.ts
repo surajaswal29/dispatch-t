@@ -33,6 +33,8 @@ export class TermPane {
   private readonly search = new SearchAddon();
   private readonly searchForm = document.createElement('form');
   private readonly resizeObserver: ResizeObserver;
+  private readonly termView = document.createElement('div');
+  private chatView: HTMLElement | null = null;
   private ptyId: number | null = null;
   private inputWhenReady = '';
 
@@ -45,6 +47,8 @@ export class TermPane {
   port: number | null = null;
   /** True while the shell waits at its prompt (OSC 7 at each prompt, OSC 633;C when a command starts). */
   atPrompt = false;
+  /** Seconds since epoch of the last key typed in the terminal; a permission prompt older than this was answered there. */
+  lastInputAt = 0;
   git: GitInfo | null = null;
   pr: PrInfo | null = null;
   claude: ClaudePane | null = null;
@@ -57,7 +61,7 @@ export class TermPane {
     this.cwd = cwd;
     this.el.className = 'pane';
     this.bar.className = 'pane-bar';
-    const view = document.createElement('div');
+    const view = this.termView;
     view.className = 'pane-term';
     this.el.append(view, this.buildSearchForm(), this.bar);
 
@@ -85,8 +89,11 @@ export class TermPane {
     this.term.attachCustomKeyEventHandler((event) => this.handleKey(event));
     this.term.open(view);
     this.loadGpuRenderer();
-    this.term.textarea?.addEventListener('focus', () => this.events.onFocus(this));
-    this.term.onData((data) => this.write(data));
+    this.el.addEventListener('focusin', () => this.events.onFocus(this));
+    this.term.onData((data) => {
+      this.lastInputAt = Date.now() / 1000;
+      this.write(data);
+    });
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(view);
@@ -121,9 +128,22 @@ export class TermPane {
     if (this.ptyId !== null) void ptyWrite(this.ptyId, data);
   }
 
+  /** Bracketed paste keeps a multi-line prompt as one message; without it, new lines become Option+Enter. */
   submitPrompt(text: string): void {
-    this.write(text);
+    this.write(this.term.modes.bracketedPasteMode ? `\x1b[200~${text}\x1b[201~` : text.replace(/\n/g, NEWLINE_IN_PROMPT));
     setTimeout(() => this.write('\r'), SUBMIT_DELAY_MS);
+  }
+
+  get showingChat(): boolean {
+    return this.chatView !== null;
+  }
+
+  /** Shows `view` in place of the terminal, or the terminal again for null. The shell keeps running either way. */
+  showChat(view: HTMLElement | null): void {
+    this.chatView?.remove();
+    this.chatView = view;
+    if (view) this.termView.after(view);
+    this.termView.hidden = view !== null;
   }
 
   /** Types `text` into the Claude prompt and starts a new line, without sending. */

@@ -1,6 +1,7 @@
 mod files;
 mod git;
 mod pty;
+mod transcript;
 
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
@@ -42,6 +43,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(pty::Panes::default())
+        .manage(transcript::Watchers::default())
         .invoke_handler(tauri::generate_handler![
             pty::pty_spawn,
             pty::pty_write,
@@ -64,6 +66,9 @@ pub fn run() {
             files::write_config,
             files::claude_panes,
             files::copy_text,
+            transcript::transcript_watch,
+            transcript::transcript_unwatch,
+            transcript::transcript_find,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

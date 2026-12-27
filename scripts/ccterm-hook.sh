@@ -16,5 +16,10 @@ fi
 if [ "$state" = "needs_you" ] && printf '%s' "$input" | grep -q '"notification_type" *: *"idle_prompt"'; then
   exit 0
 fi
+# A permission prompt is recorded as the reason, so Dispatch can show Approve / Reject.
+reason=""
+if [ "$state" = "needs_you" ] && printf '%s' "$input" | grep -q '"notification_type" *: *"permission_prompt"'; then
+  reason=" permission"
+fi
 mkdir -p "$CCTERM_STATE_DIR"
-printf '%s %s\n' "$state" "$(date +%s)" > "$file_base.state"
+printf '%s %s%s\n' "$state" "$(date +%s)" "$reason" > "$file_base.state"

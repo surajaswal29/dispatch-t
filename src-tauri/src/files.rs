@@ -98,6 +98,8 @@ pub struct ClaudePane {
     status: Option<Value>,
     state: Option<String>,
     state_at: Option<u64>,
+    /// Why Claude needs the user; `permission` for a tool approval prompt.
+    reason: Option<String>,
 }
 
 /// Claude info per pane id, from the files the status line script and hooks write.
@@ -117,6 +119,7 @@ pub fn claude_panes() -> HashMap<u32, ClaudePane> {
                 let mut parts = text.split_whitespace();
                 pane.state = parts.next().map(str::to_string);
                 pane.state_at = parts.next().and_then(|t| t.parse().ok());
+                pane.reason = parts.next().map(str::to_string);
             }
             _ => {}
         }

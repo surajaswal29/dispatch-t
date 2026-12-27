@@ -1,5 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 
+import type { TranscriptEvent } from './conversation-model.ts';
+
 export interface ChangedFile {
   path: string;
   status: string;
@@ -33,6 +35,7 @@ export interface ClaudeStatus {
   cwd?: string;
   session_id?: string;
   session_name?: string;
+  transcript_path?: string;
   model?: { display_name?: string };
   effort?: { level?: string };
   workspace?: { git_worktree?: string };
@@ -51,6 +54,8 @@ export interface ClaudePane {
   status: ClaudeStatus | null;
   state: ClaudeState | null;
   state_at: number | null;
+  /** `permission` while Claude waits for a tool approval. */
+  reason: string | null;
 }
 
 export const ptySpawn = (
@@ -100,3 +105,14 @@ export const listFiles = (root: string) => invoke<string[]>('list_files', { root
 export const copyText = (text: string) => invoke<void>('copy_text', { text });
 
 export const claudePanes = () => invoke<Record<string, ClaudePane>>('claude_panes');
+
+/** One message from `transcript_watch`: `reset` clears what the page holds, `events` appends. */
+export interface TranscriptMessage {
+  reset?: boolean;
+  events?: TranscriptEvent[];
+}
+
+export const transcriptWatch = (key: string, path: string, onEvents: Channel<TranscriptMessage>) =>
+  invoke<void>('transcript_watch', { key, path, onEvents });
+export const transcriptUnwatch = (key: string) => invoke<void>('transcript_unwatch', { key });
+export const transcriptFind = (sessionId: string) => invoke<string | null>('transcript_find', { sessionId });

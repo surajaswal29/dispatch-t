@@ -2,6 +2,7 @@ import '@xterm/xterm/css/xterm.css';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 
+import { Channel } from '@tauri-apps/api/core';
 import { homeDir } from '@tauri-apps/api/path';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -19,9 +20,15 @@ import {
   PrInfo,
   prList,
   ptyReset,
+  TranscriptMessage,
+  transcriptFind,
+  transcriptUnwatch,
+  transcriptWatch,
 } from './api.ts';
 import { renderBar, STATE_LABELS } from './bar.ts';
 import { loadConfig } from './config.ts';
+import { ConversationView } from './conversation.ts';
+import { pendingTool, TranscriptEvent } from './conversation-model.ts';
 import { EditorPanel } from './editor.ts';
 import { FileTree } from './file-tree.ts';
 import { parseLayout, quotePaths, resolvePathCandidates } from './format.ts';
@@ -38,7 +45,7 @@ const GIT_REFRESH_MS = 4000;
 const PR_REFRESH_MS = 60_000;
 const CLOSE_CONFIRM_MS = 3000;
 const FONT_SIZE_RANGE = { min: 9, max: 28 };
-const TERMINAL_ONLY_SHORTCUTS = new Set(['f', 'k']);
+const TERMINAL_ONLY_SHORTCUTS = new Set(['f', 'k', 'e']);
 
 /**
  * Runs `task` now and then every `ms`; a slow run delays the next one instead of overlapping it.
@@ -170,6 +177,7 @@ async function main(): Promise<void> {
       badgeCount = waiting;
       void appWindow.setBadgeCount(waiting || undefined);
     }
+    syncChats();
     if (!document.hidden) render();
   }
 
@@ -278,7 +286,120 @@ async function main(): Promise<void> {
     render();
   }
 
-  // @step - 3 rendering
+  // @step - 3 conversation view
+  interface Chat {
+    view: ConversationView;
+    events: TranscriptEvent[];
+    path: string | null;
+    key: string;
+  }
+  const chats = new Map<TermPane, Chat>();
+  const foundTranscripts = new Map<string, string | null>();
+
+  function toggleConversation(pane: TermPane | null = workspace.activePane): void {
+    if (!pane) return;
+    const open = chats.get(pane);
+    if (open) {
+      closeChat(pane, open);
+      render();
+      return pane.focus();
+    }
+    const chat: Chat = {
+      view: new ConversationView({
+        onSubmit: (text) => sendFromChat(pane, text),
+        onPermission: (approve) => answerPermission(pane, approve),
+        onShowTerminal: () => toggleConversation(pane),
+        onOpenFile: (path) => void editor.openFile(path),
+      }),
+      events: [],
+      path: null,
+      key: `pane-${pane.id}`,
+    };
+    chats.set(pane, chat);
+    pane.showChat(chat.view.el);
+    void syncChat(pane, chat);
+    render();
+    chat.view.focusPrompt();
+  }
+
+  function closeChat(pane: TermPane, chat: Chat): void {
+    chats.delete(pane);
+    pane.showChat(null);
+    void transcriptUnwatch(chat.key);
+  }
+
+  function syncChats(): void {
+    for (const [pane, chat] of chats) {
+      if (workspace.panes.includes(pane)) void syncChat(pane, chat);
+      else closeChat(pane, chat);
+    }
+  }
+
+  /** The live session's transcript, or for a restored pane the file of its last session. */
+  async function transcriptPathFor(pane: TermPane): Promise<string | null> {
+    const live = pane.claude?.status?.transcript_path;
+    if (live) return live;
+    const id = pane.sessionId;
+    if (!id) return null;
+    if (!foundTranscripts.has(id)) foundTranscripts.set(id, await transcriptFind(id).catch(() => null));
+    return foundTranscripts.get(id) ?? null;
+  }
+
+  /**
+   * Starts or moves the watch when the pane's transcript changes (a new session after /clear),
+   * then refreshes the session label and the permission card. A failed watch (the file does not
+   * exist yet) is retried on the next Claude refresh.
+   */
+  async function syncChat(pane: TermPane, chat: Chat): Promise<void> {
+    const path = await transcriptPathFor(pane);
+    if (chats.get(pane) !== chat) return;
+    if (path && path !== chat.path) {
+      chat.path = path;
+      const channel = new Channel<TranscriptMessage>();
+      channel.onmessage = (message) => {
+        if (chat.path !== path) return;
+        if (message.reset) chat.events = [];
+        if (message.events) chat.events.push(...message.events);
+        chat.view.setEvents(chat.events);
+      };
+      await transcriptWatch(chat.key, path, channel).catch(() => (chat.path = null));
+    }
+    const state = pane.claude?.state ?? null;
+    chat.view.setLive(state ? `● ${STATE_LABELS[state]}` : chat.path ? 'Session ended' : '', state ?? 'ended');
+    chat.view.setPermission(pendingPermission(pane, chat));
+  }
+
+  /**
+   * Shown only while Claude's own permission prompt is up and nothing was typed in the terminal
+   * since it appeared; otherwise Enter or Esc could land on something else (Esc interrupts Claude).
+   */
+  function pendingPermission(pane: TermPane, chat: Chat): { name: string; summary: string } | null {
+    const claude = pane.claude;
+    if (claude?.state !== 'needs_you' || claude.reason !== 'permission' || !claude.state_at) return null;
+    if (pane.lastInputAt >= claude.state_at) return null;
+    return pendingTool(chat.events) ?? { name: '', summary: '' };
+  }
+
+  /** Sends the keys a user presses in Claude's prompt: Enter takes the highlighted "Yes", Esc says no. */
+  function answerPermission(pane: TermPane, approve: boolean): void {
+    const chat = chats.get(pane);
+    if (!chat || !pendingPermission(pane, chat)) return showToast('Claude is no longer waiting for this.');
+    pane.write(approve ? '\r' : '\x1b');
+    pane.lastInputAt = Date.now() / 1000;
+    chat.view.setPermission(null);
+  }
+
+  function sendFromChat(pane: TermPane, text: string): void {
+    if (!pane.claude?.state) return showToast('Claude is not running here. Start or resume it in the terminal (⌘E).');
+    if (pane.isClaudeBusy) {
+      pane.queuedPrompt = text;
+      render();
+      return showToast('Queued: sent when Claude is done.');
+    }
+    pane.submitPrompt(text);
+  }
+
+  // @step - 4 rendering
   let savedLayout = '';
   function render(): void {
     const now = Date.now() / 1000;
@@ -310,7 +431,7 @@ async function main(): Promise<void> {
     tree.setRoot(git?.root ?? active.cwd);
   }
 
-  // @step - 4 clicks and context menus
+  // @step - 5 clicks and context menus
   byId('sessions').addEventListener('click', (event) => {
     const id = Number((event.target as HTMLElement).closest<HTMLElement>('[data-pane-id]')?.dataset.paneId);
     const pane = workspace.panes.find((p) => p.id === id);
@@ -337,7 +458,11 @@ async function main(): Promise<void> {
     ]);
   });
   byId('stage').addEventListener('click', (event) => {
-    const url = (event.target as HTMLElement).closest<HTMLElement>('[data-url]')?.dataset.url;
+    const target = event.target as HTMLElement;
+    if (target.closest('[data-action="toggle-view"]')) {
+      return toggleConversation(workspace.panes.find((pane) => pane.el.contains(target)) ?? null);
+    }
+    const url = target.closest<HTMLElement>('[data-url]')?.dataset.url;
     if (url) void openUrl(url);
   });
   byId('stage').addEventListener('contextmenu', (event) => {
@@ -355,7 +480,7 @@ async function main(): Promise<void> {
     ]);
   });
 
-  // @step - 5 commands, quick open and shortcuts
+  // @step - 6 commands, quick open and shortcuts
   let closeArmedFor: TermPane | null = null;
   /** True when nothing in `panes` is busy, or on the second request within CLOSE_CONFIRM_MS. */
   function confirmClose(panes: TermPane[], warning: string): boolean {
@@ -438,7 +563,8 @@ async function main(): Promise<void> {
     { label: 'New worktree tab (branch, .env files, PORT, claude)', run: newWorktreeTab },
     { label: 'Close pane or editor', detail: '⌘W', run: closeFocused },
     { label: 'Queue prompt for when Claude is done', detail: '⌘J', run: queuePrompt },
-    { label: 'Find in terminal', detail: '⌘F', run: () => workspace.activePane?.openSearch() },
+    { label: 'Toggle conversation view', detail: '⌘E', run: () => toggleConversation() },
+    { label: 'Find in terminal or conversation', detail: '⌘F', run: () => find() },
     { label: 'Clear terminal', detail: '⌘K', run: () => workspace.activePane?.clear() },
     { label: 'Toggle sidebar', detail: '⌘B', run: toggleSidebar },
     { label: 'Collapse all folders', run: () => tree.collapseAll() },
@@ -460,6 +586,13 @@ async function main(): Promise<void> {
     { label: 'Settings', detail: '⌘,', run: openSettings },
     { label: 'Show shortcuts', detail: '⌘/', run: () => help.showModal() },
   ];
+  function find(): void {
+    const pane = workspace.activePane;
+    const chat = pane && chats.get(pane);
+    if (chat) chat.view.focusSearch();
+    else pane?.openSearch();
+  }
+
   const openCommands = () => palette.open('Run a command…', 'Enter run', commands);
 
   const shortcuts: Record<string, () => void> = {
@@ -470,7 +603,8 @@ async function main(): Promise<void> {
     w: closeFocused,
     b: toggleSidebar,
     j: queuePrompt,
-    f: () => workspace.activePane?.openSearch(),
+    f: () => find(),
+    e: () => toggleConversation(),
     k: () => workspace.activePane?.clear(),
     '=': () => zoom(config.fontSize + 1),
     '+': () => zoom(config.fontSize + 1),
@@ -498,7 +632,7 @@ async function main(): Promise<void> {
     true,
   );
 
-  // @step - 6 drag and drop, visibility, startup
+  // @step - 7 drag and drop, visibility, startup
   void getCurrentWebview().onDragDropEvent((event) => {
     if (event.payload.type === 'drop') workspace.activePane?.write(`${quotePaths(event.payload.paths)} `);
   });

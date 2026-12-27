@@ -1,5 +1,5 @@
 import { ClaudeState, PrInfo } from './api.ts';
-import { cacheMinutesLeft, formatCost, levelClass, shortenHome } from './format.ts';
+import { cacheMinutesLeft, escapeHtml, formatCost, levelClass, shortenHome } from './format.ts';
 import { TermPane } from './pane.ts';
 
 const CHECK_ICONS: Record<PrInfo['checks'], string> = { '': '', pass: '✓', pending: '●', fail: '✗' };
@@ -15,9 +15,7 @@ export const STATE_LABELS: Record<ClaudeState, string> = {
   idle: 'idle',
 };
 
-export function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
+export { escapeHtml };
 
 function item(className: string, html: string, title = ''): string {
   return `<span class="item ${className}" title="${escapeHtml(title)}">${html}</span>`;
@@ -40,6 +38,10 @@ export function renderBar(pane: TermPane, home: string, nowSeconds: number): str
     left.push(item('diff', `${git.files.length} · <b class="add">+${git.added}</b> <b class="del">−${git.removed}</b>`));
   }
   if (pr) left.push(prItem(pr));
+  if (pane.showingChat || pane.claude || pane.sessionId) {
+    const label = pane.showingChat ? 'Terminal' : 'Conversation';
+    left.push(`<button class="item view-toggle" data-action="toggle-view" title="Switch view (⌘E)">${label}</button>`);
+  }
 
   const right: string[] = [];
   const status = pane.claude?.status;
