@@ -32,8 +32,11 @@ export class TermPane {
   private readonly searchForm = document.createElement('form');
   private readonly resizeObserver: ResizeObserver;
   private ptyId: number | null = null;
+  private inputWhenReady = '';
 
   cwd: string;
+  /** Last Claude session seen here; saved with the layout so a restart can offer `claude --resume`. */
+  sessionId: string | null = null;
   git: GitInfo | null = null;
   pr: PrInfo | null = null;
   claude: ClaudePane | null = null;
@@ -106,6 +109,11 @@ export class TermPane {
     if (this.ptyId !== null) void ptyWrite(this.ptyId, data);
   }
 
+  /** Types `text` once the shell shows its first prompt (its first OSC 7 report), so rc files cannot eat it. */
+  typeWhenReady(text: string): void {
+    this.inputWhenReady = text;
+  }
+
   focus(): void {
     this.term.focus();
   }
@@ -140,6 +148,10 @@ export class TermPane {
   }
 
   private handleCwdReport(data: string): boolean {
+    if (this.inputWhenReady) {
+      this.write(this.inputWhenReady);
+      this.inputWhenReady = '';
+    }
     const cwd = parseOsc7(data);
     if (cwd && cwd !== this.cwd) {
       this.cwd = cwd;

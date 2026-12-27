@@ -31,6 +31,7 @@ export interface DirEntry {
 /** The JSON Claude Code sends to its status line command (only the fields ccterm shows). */
 export interface ClaudeStatus {
   cwd?: string;
+  session_id?: string;
   session_name?: string;
   model?: { display_name?: string };
   effort?: { level?: string };

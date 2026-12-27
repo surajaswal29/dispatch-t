@@ -41,6 +41,31 @@ export function parseOsc7(data: string): string | null {
   }
 }
 
+/** One saved pane: its folder and the last Claude session that ran in it. */
+export interface PaneLayout {
+  cwd: string;
+  session?: string;
+}
+
+const SESSION_ID = /^[\w-]+$/;
+
+/**
+ * Saved tabs from storage. Accepts the v1 format (folders only) and drops session ids that are
+ * not plain ids, because restore types the id into a shell.
+ */
+export function parseLayout(raw: unknown): PaneLayout[][] {
+  if (!Array.isArray(raw)) return [];
+  const toPane = (entry: unknown): PaneLayout | null => {
+    if (typeof entry === 'string') return { cwd: entry };
+    const { cwd, session } = (entry ?? {}) as Partial<PaneLayout>;
+    if (typeof cwd !== 'string') return null;
+    return typeof session === 'string' && SESSION_ID.test(session) ? { cwd, session } : { cwd };
+  };
+  return raw
+    .map((tab) => (Array.isArray(tab) ? tab.map(toPane).filter((p): p is PaneLayout => p !== null) : []))
+    .filter((tab) => tab.length > 0);
+}
+
 /** The parts of a VS Code icon theme manifest used to pick an icon. */
 export interface IconManifest {
   file: string;

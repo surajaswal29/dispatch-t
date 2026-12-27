@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   cacheMinutesLeft,
   findPathLinks,
+  parseLayout,
   parseOsc7,
   quotePaths,
   resolveIconName,
@@ -71,6 +72,13 @@ test('decodes OSC 7 folder reports', () => {
   assert.equal(parseOsc7('file://mac.local/Users/me/my%20dir'), '/Users/me/my dir');
   assert.equal(parseOsc7('file:///tmp'), '/tmp');
   assert.equal(parseOsc7('garbage'), null);
+});
+
+test('reads saved layouts, old folder-only ones included, and drops unsafe session ids', () => {
+  assert.deepEqual(parseLayout([['/a', '/b'], []]), [[{ cwd: '/a' }, { cwd: '/b' }]]);
+  assert.deepEqual(parseLayout([[{ cwd: '/a', session: 'f3a1-9c' }]]), [[{ cwd: '/a', session: 'f3a1-9c' }]]);
+  assert.deepEqual(parseLayout([[{ cwd: '/a', session: 'x; rm -rf ~' }]]), [[{ cwd: '/a' }]]);
+  assert.deepEqual(parseLayout('garbage'), []);
 });
 
 test('cache countdown is null once expired', () => {

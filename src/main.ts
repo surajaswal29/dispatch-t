@@ -13,7 +13,7 @@ import { renderBar, STATE_LABELS } from './bar.ts';
 import { loadConfig } from './config.ts';
 import { EditorPanel } from './editor.ts';
 import { FileTree } from './file-tree.ts';
-import { quotePaths, resolvePathCandidates } from './format.ts';
+import { parseLayout, quotePaths, resolvePathCandidates } from './format.ts';
 import { MenuEntry, showMenu } from './menus.ts';
 import { Palette, PaletteItem } from './palette.ts';
 import { TermPane } from './pane.ts';
@@ -62,7 +62,10 @@ async function main(): Promise<void> {
   makeResizer(byId('sidebar-resizer'), byId('sidebar'), 'sidebarWidth', 180, 'left');
 
   const workspace = new Workspace(byId('tabs'), byId('stage'), config, config.startDir ?? home, {
-    onCwd: () => void refreshGit(),
+    onCwd: (pane) => {
+      pane.sessionId = null;
+      void refreshGit();
+    },
     onOpenPath: (pane, path, line) => void openPath(pane, path, line),
     onActiveChange: () => {
       renderSidebar();
@@ -116,6 +119,7 @@ async function main(): Promise<void> {
     for (const pane of workspace.panes) {
       const before = pane.claude?.state ?? null;
       pane.claude = (pane.id !== null && all[pane.id]) || null;
+      pane.sessionId = pane.claude?.status?.session_id ?? pane.sessionId;
       const after = pane.claude?.state ?? null;
       if (canNotify && after !== before && (after === 'needs_you' || after === 'done') && !isWatching(pane)) {
         sendNotification({ title: `${pane.label}: ${STATE_LABELS[after]}`, body: pane.claude?.status?.session_name ?? 'Claude Code' });
@@ -339,8 +343,8 @@ async function main(): Promise<void> {
     if (!document.hidden) void refreshGit();
   });
 
-  const layout = storage.get<string[][]>('layout', []).filter((cwds) => cwds.length > 0);
-  for (const cwds of layout.length ? layout : [[]]) workspace.newTab(cwds);
+  const layout = parseLayout(storage.get<unknown>('layout', []));
+  for (const panes of layout.length ? layout : [[]]) workspace.newTab(panes);
   workspace.selectTab(0);
 
   every(CLAUDE_REFRESH_MS, refreshClaude, true);

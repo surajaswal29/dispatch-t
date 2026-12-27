@@ -1,7 +1,7 @@
 import Split from 'split.js';
 
 import { Config } from './config.ts';
-import { colorFor } from './format.ts';
+import { colorFor, PaneLayout } from './format.ts';
 import { PaneEvents, TermPane } from './pane.ts';
 
 const PANE_GUTTER_PX = 5;
@@ -37,22 +37,24 @@ export class Workspace {
     return this.activeTab?.panes ?? [];
   }
 
-  /** Opens a tab with one pane per folder; with none, one pane in the focused pane's folder. */
-  newTab(cwds: string[] = []): void {
+  /** Opens a tab with one pane per saved pane; with none, one pane in the focused pane's folder. */
+  newTab(panes: PaneLayout[] = []): void {
     const tab: Tab = { el: document.createElement('div'), panes: [], split: null };
     tab.el.className = 'tab-panes';
     this.stage.append(tab.el);
     this.tabs.push(tab);
-    for (const cwd of cwds.length ? cwds : [this.activePane?.cwd ?? this.defaultCwd]) this.addPane(tab, cwd);
+    for (const pane of panes.length ? panes : [{ cwd: this.activePane?.cwd ?? this.defaultCwd }]) this.addPane(tab, pane);
   }
 
   split(): void {
-    if (this.activeTab) this.addPane(this.activeTab, this.activePane?.cwd ?? this.defaultCwd);
+    if (this.activeTab) this.addPane(this.activeTab, { cwd: this.activePane?.cwd ?? this.defaultCwd });
   }
 
-  /** Each tab's pane folders, saved so the next launch reopens the same layout. */
-  get layout(): string[][] {
-    return this.tabs.map((tab) => tab.panes.map((pane) => pane.cwd));
+  /** Each tab's panes, saved so the next launch reopens the same layout and offers to resume Claude. */
+  get layout(): PaneLayout[][] {
+    return this.tabs.map((tab) =>
+      tab.panes.map((pane) => (pane.sessionId ? { cwd: pane.cwd, session: pane.sessionId } : { cwd: pane.cwd })),
+    );
   }
 
   closePane(pane: TermPane | null = this.activePane): void {
@@ -125,13 +127,18 @@ export class Workspace {
     this.tabBar.replaceChildren(...buttons, add);
   }
 
-  private addPane(tab: Tab, cwd: string): void {
+  /** A restored session is typed but not run, so Enter resumes it and Ctrl+C dismisses it. */
+  private addPane(tab: Tab, { cwd, session }: PaneLayout): void {
     const pane = new TermPane(this.config, cwd, {
       onFocus: (p) => this.setActive(tab, p),
       onExit: (p) => this.closePane(p),
       onCwd: this.events.onCwd,
       onOpenPath: this.events.onOpenPath,
     });
+    if (session) {
+      pane.sessionId = session;
+      pane.typeWhenReady(`claude --resume ${session}`);
+    }
     tab.split?.destroy();
     tab.panes.push(pane);
     tab.el.append(pane.el);
