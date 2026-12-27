@@ -17,6 +17,7 @@ import { parseLayout, quotePaths, resolvePathCandidates } from './format.ts';
 import { MenuEntry, showMenu } from './menus.ts';
 import { Palette, PaletteItem } from './palette.ts';
 import { TermPane } from './pane.ts';
+import { bindSettings } from './settings.ts';
 import { renderChanges, renderSessions } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
 import { Workspace } from './workspace.ts';
@@ -272,12 +273,25 @@ async function main(): Promise<void> {
     workspace.closePane(pane);
   }
 
+  function applyConfig(): void {
+    storage.set('fontSize', config.fontSize);
+    for (const pane of workspace.panes) pane.applyConfig(config);
+    editor.applyConfig();
+  }
+
   function zoom(size: number): void {
     config.fontSize = Math.min(FONT_SIZE_RANGE.max, Math.max(FONT_SIZE_RANGE.min, size));
-    storage.set('fontSize', config.fontSize);
-    for (const pane of workspace.panes) pane.setFontSize(config.fontSize);
+    applyConfig();
     showToast(`Font size ${config.fontSize}`);
   }
+
+  const settings = byId('settings') as HTMLDialogElement;
+  settings.addEventListener('close', () => workspace.activePane?.focus());
+  const openSettings = bindSettings(settings, config, () => {
+    applyConfig();
+    showToast('Settings saved');
+  });
+  byId('settings-button').addEventListener('click', openSettings);
 
   async function quickOpen(): Promise<void> {
     const pane = workspace.activePane;
@@ -318,6 +332,7 @@ async function main(): Promise<void> {
     { label: 'Open PR in browser', run: () => (workspace.activePane?.pr ? void openUrl(workspace.activePane.pr.url) : showToast('No PR for this branch.')) },
     { label: 'Copy branch name', run: () => (workspace.activePane?.git?.branch ? copy(workspace.activePane.git.branch) : showToast('Not in a git repo.')) },
     { label: 'Refresh git, PR and files', run: () => void refreshGit().then(refreshPr).then(() => tree.refresh()) },
+    { label: 'Settings', detail: '⌘,', run: openSettings },
     { label: 'Show shortcuts', detail: '⌘/', run: () => help.showModal() },
   ];
   const openCommands = () => palette.open('Run a command…', 'Enter run', commands);
@@ -337,6 +352,7 @@ async function main(): Promise<void> {
     '-': () => zoom(config.fontSize - 1),
     '0': () => zoom(defaultFontSize),
     '/': () => (help.open ? help.close() : help.showModal()),
+    ',': openSettings,
     ']': () => workspace.cyclePane(1),
     '[': () => workspace.cyclePane(-1),
   };

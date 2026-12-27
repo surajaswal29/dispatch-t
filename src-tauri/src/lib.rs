@@ -56,6 +56,7 @@ pub fn run() {
             files::read_text,
             files::write_text,
             files::read_config,
+            files::write_config,
             files::claude_panes,
             files::copy_text,
         ])

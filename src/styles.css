@@ -367,6 +367,85 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   margin-bottom: 4px;
 }
 
+#settings-button {
+  flex: none;
+  margin: 0 0 4px auto;
+}
+
+#settings {
+  width: min(460px, calc(100vw - 32px));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px 20px;
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+#settings::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+#settings h2 {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+#settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  color: var(--text-dim);
+}
+
+#settings label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+#settings input[type='text'],
+#settings input[type='number'] {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+#settings input:focus-visible {
+  outline: 1px solid var(--accent);
+}
+
+.settings-error {
+  margin: 0;
+  color: var(--red);
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.modal-actions small {
+  flex: 1;
+  color: var(--text-dim);
+}
+
+.modal-actions button {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.modal-actions button.primary {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
 #tabs {
   display: flex;
   gap: 2px;

@@ -73,9 +73,24 @@ pub fn write_text(path: String, content: String) -> Result<(), String> {
     fs::write(path, content).map_err(|e| e.to_string())
 }
 
+fn config_path() -> PathBuf {
+    home().join(".config/ccterm/config.json")
+}
+
 #[tauri::command]
 pub fn read_config() -> String {
-    fs::read_to_string(home().join(".config/ccterm/config.json")).unwrap_or_else(|_| "{}".into())
+    fs::read_to_string(config_path()).unwrap_or_else(|_| "{}".into())
+}
+
+/// Saves the Settings dialog; refuses anything that is not JSON so a bad write cannot break startup.
+#[tauri::command]
+pub fn write_config(content: String) -> Result<(), String> {
+    serde_json::from_str::<Value>(&content).map_err(|e| e.to_string())?;
+    let path = config_path();
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    fs::write(path, content).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize, Default)]

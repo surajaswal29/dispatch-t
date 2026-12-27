@@ -68,6 +68,7 @@ export const readDir = (path: string) => invoke<DirEntry[]>('read_dir', { path }
 export const readText = (path: string) => invoke<string>('read_text', { path });
 export const writeText = (path: string, content: string) => invoke<void>('write_text', { path, content });
 export const readConfig = () => invoke<string>('read_config');
+export const writeConfig = (content: string) => invoke<void>('write_config', { content });
 
 export const listFiles = (root: string) => invoke<string[]>('list_files', { root });
 export const copyText = (text: string) => invoke<void>('copy_text', { text });

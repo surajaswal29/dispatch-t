@@ -98,6 +98,12 @@ export class EditorPanel {
     diff.getModifiedEditor().focus();
   }
 
+  /** Re-reads the font settings after Settings or a font zoom changed them. */
+  applyConfig(): void {
+    this.editor?.updateOptions(this.options());
+    this.diff?.updateOptions(this.options());
+  }
+
   /** Closes the panel and returns true; with unsaved edits the first call only warns and returns false. */
   close(): boolean {
     if (this.isDirty() && !this.discardArmed) {

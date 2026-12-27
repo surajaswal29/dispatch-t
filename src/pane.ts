@@ -131,8 +131,15 @@ export class TermPane {
     this.term.clear();
   }
 
-  setFontSize(size: number): void {
-    this.term.options.fontSize = size;
+  /** Re-reads the terminal settings after Settings or a font zoom changed them. */
+  applyConfig(config: Config): void {
+    Object.assign(this.term.options, {
+      fontFamily: config.fontFamily,
+      fontSize: config.fontSize,
+      lineHeight: config.lineHeight,
+      scrollback: config.scrollback,
+      macOptionIsMeta: config.optionIsMeta,
+    });
     this.resize();
   }
 
