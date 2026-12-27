@@ -111,6 +111,22 @@ export function formatCost(usd: number | undefined): string {
   return usd < 10 ? `$${usd.toFixed(2)}` : `$${Math.round(usd)}`;
 }
 
+const AGO_UNITS: [seconds: number, unit: string][] = [
+  [365 * 86400, 'year'],
+  [30 * 86400, 'month'],
+  [86400, 'day'],
+];
+
+export function timeAgo(seconds: number, nowSeconds: number): string {
+  const age = Math.max(0, nowSeconds - seconds);
+  if (age < 60) return 'just now';
+  if (age < 3600) return `${Math.floor(age / 60)} min ago`;
+  if (age < 86400) return `${Math.floor(age / 3600)} h ago`;
+  const [size, unit] = AGO_UNITS.find(([size]) => age >= size)!;
+  const count = Math.floor(age / size);
+  return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+}
+
 /** Minutes until the prompt cache expires, or null when it is cold or unknown. */
 export function cacheMinutesLeft(expiresAt: number | undefined, nowSeconds: number): number | null {
   if (!expiresAt || expiresAt <= nowSeconds) return null;

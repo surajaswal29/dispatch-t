@@ -53,7 +53,7 @@ async function main(): Promise<void> {
   const appWindow = getCurrentWindow();
   const canNotify = (await isPermissionGranted()) || (await requestPermission()) === 'granted';
 
-  const editor = new EditorPanel(byId('editor'), config, home);
+  const editor = new EditorPanel(byId('editor'), config, home, { onStepChange: stepChangedFile, onNote: noteForClaude });
   const palette = new Palette(byId('palette') as HTMLDialogElement, () => workspace.activePane?.focus());
   const tree = new FileTree(byId('tree') as HTMLDivElement, {
     open: (path) => void editor.openFile(path),
@@ -83,12 +83,36 @@ async function main(): Promise<void> {
   }
 
   /** `@path` mention for Claude, relative to the pane's folder when the file is inside it. */
+  function mention(pane: TermPane, path: string): string {
+    return `@${path.startsWith(`${pane.cwd}/`) ? path.slice(pane.cwd.length + 1) : path}`;
+  }
+
   function mentionPath(path: string): void {
     const pane = workspace.activePane;
     if (!pane) return;
-    const relative = path.startsWith(`${pane.cwd}/`) ? path.slice(pane.cwd.length + 1) : path;
-    pane.write(`@${relative} `);
+    pane.write(`${mention(pane, path)} `);
     pane.focus();
+  }
+
+  /** Notes pile up as lines in the Claude prompt without sending, so several can go in one message. */
+  function noteForClaude(path: string, from: number, to: number): void {
+    const pane = workspace.activePane;
+    if (!pane?.claude?.state) return showToast('Start claude in the focused pane first.');
+    const where = `${mention(pane, path)} L${from}${to > from ? `-${to}` : ''}`;
+    palette.ask(`Note for Claude on ${where}…`, 'Enter adds it to the Claude prompt (not sent yet)', (text) => {
+      if (!text.trim()) return;
+      pane.typePromptLine(`${where}: ${text.trim()}`);
+      showToast(`Note added to ${pane.label}`);
+    });
+  }
+
+  /** Wraps around the Changes list; a file that left the list (just committed) restarts at the top. */
+  function stepChangedFile(path: string, step: 1 | -1): void {
+    const git = workspace.activePane?.git;
+    if (!git?.files.length) return showToast('No changed files.');
+    const index = git.files.findIndex((file) => `${git.root}/${file.path}` === path);
+    const next = index === -1 ? 0 : (index + step + git.files.length) % git.files.length;
+    void editor.openDiff(git.root, git.files[next]);
   }
 
   function copy(text: string): void {
@@ -353,6 +377,8 @@ async function main(): Promise<void> {
     '0': () => zoom(defaultFontSize),
     '/': () => (help.open ? help.close() : help.showModal()),
     ',': openSettings,
+    '{': () => editor.step(-1),
+    '}': () => editor.step(1),
     ']': () => workspace.cyclePane(1),
     '[': () => workspace.cyclePane(-1),
   };

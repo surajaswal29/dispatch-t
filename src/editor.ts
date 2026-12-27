@@ -5,11 +5,16 @@ import htmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import jsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 
-import { ChangedFile, gitHeadFile, readText, writeText } from './api.ts';
+import { openUrl } from '@tauri-apps/plugin-opener';
+
+import { ChangedFile, gitBlameLine, githubUrl, gitHeadFile, readText, writeText } from './api.ts';
 import { escapeHtml } from './bar.ts';
 import { Config } from './config.ts';
-import { shortenHome } from './format.ts';
+import { shortenHome, timeAgo } from './format.ts';
 import { MONACO_THEME_NAME, registerMonacoTheme } from './theme.ts';
+import { storage } from './ui.ts';
+
+const BLAME_DELAY_MS = 250;
 
 registerMonacoTheme(monaco);
 
@@ -37,34 +42,60 @@ interface OpenDocument {
   savedVersion: number;
 }
 
+export interface EditorEvents {
+  /** Open the next (1) or previous (-1) changed file after `path` in the diff view. */
+  onStepChange(path: string, step: 1 | -1): void;
+  /** Write a note for Claude about lines `from`–`to` of `path`. */
+  onNote(path: string, from: number, to: number): void;
+}
+
 /** Right-hand panel: one file at a time, either as an editor or as a diff against HEAD. */
 export class EditorPanel {
   readonly el: HTMLElement;
   private readonly title = document.createElement('div');
   private readonly body = document.createElement('div');
+  private readonly diffButtons: HTMLButtonElement[];
+  private readonly layoutButton: HTMLButtonElement;
   private editor: monaco.editor.IStandaloneCodeEditor | null = null;
   private diff: monaco.editor.IStandaloneDiffEditor | null = null;
   private doc: OpenDocument | null = null;
   private discardArmed = false;
+  private sideBySide = storage.get('diffSideBySide', true);
+  private blame = '';
+  private blameTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     el: HTMLElement,
     private readonly config: Config,
     private readonly home: string,
+    private readonly events: EditorEvents,
   ) {
     this.el = el;
     const header = document.createElement('header');
-    const close = document.createElement('button');
-    close.textContent = '×';
-    close.title = 'Close (Cmd+W)';
-    close.onclick = () => this.close();
-    header.append(this.title, close);
+    const prev = this.headerButton('bi-chevron-up', 'Previous changed file (⌘⇧[)', () => this.step(-1));
+    const next = this.headerButton('bi-chevron-down', 'Next changed file (⌘⇧])', () => this.step(1));
+    this.layoutButton = this.headerButton('', '', () => this.toggleDiffLayout());
+    this.diffButtons = [prev, next, this.layoutButton];
+    const note = this.headerButton('bi-chat-left-text', 'Note for Claude on this line (⌘⇧N)', () => this.noteForClaude());
+    const github = this.headerButton('bi-github', 'Open this line on GitHub', () => void this.openOnGithub());
+    const close = this.headerButton('bi-x-lg', 'Close (⌘W)', () => this.close());
+    header.append(this.title, ...this.diffButtons, note, github, close);
     this.body.className = 'editor-body';
     this.el.append(header, this.body);
+    this.renderLayoutButton();
   }
 
   get isOpen(): boolean {
     return !this.el.hidden;
+  }
+
+  /** Path of the file shown as a diff, or null in plain editor mode. */
+  get diffPath(): string | null {
+    return this.doc?.original ? this.doc.path : null;
+  }
+
+  step(by: 1 | -1): void {
+    if (this.diffPath) this.events.onStepChange(this.diffPath, by);
   }
 
   /** Opens a file; with `quiet`, a missing file returns false instead of showing an error. */
@@ -116,12 +147,102 @@ export class EditorPanel {
     return true;
   }
 
+  private headerButton(icon: string, label: string, run: () => void): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.innerHTML = `<i class="bi ${icon}" aria-hidden="true"></i>`;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.onclick = run;
+    return button;
+  }
+
+  private toggleDiffLayout(): void {
+    this.sideBySide = !this.sideBySide;
+    storage.set('diffSideBySide', this.sideBySide);
+    this.diff?.updateOptions({ renderSideBySide: this.sideBySide });
+    this.renderLayoutButton();
+  }
+
+  private renderLayoutButton(): void {
+    const label = this.sideBySide ? 'Show diff inline' : 'Show diff side by side';
+    this.layoutButton.innerHTML = `<i class="bi ${this.sideBySide ? 'bi-view-list' : 'bi-layout-split'}" aria-hidden="true"></i>`;
+    this.layoutButton.title = label;
+    this.layoutButton.setAttribute('aria-label', label);
+  }
+
+  /** The editor the user types in: the plain editor, or the right side of the diff. */
+  private activeEditor(): monaco.editor.ICodeEditor | null {
+    return this.doc?.original ? (this.diff?.getModifiedEditor() ?? null) : this.editor;
+  }
+
+  /** A selection that ends at column 1 of a line does not include that line. */
+  private noteForClaude(): void {
+    const selection = this.activeEditor()?.getSelection();
+    if (!this.doc || !selection) return;
+    const { startLineNumber: from, endLineNumber, endColumn } = selection;
+    const to = endLineNumber > from && endColumn === 1 ? endLineNumber - 1 : endLineNumber;
+    this.events.onNote(this.doc.path, from, to);
+  }
+
+  private async openOnGithub(): Promise<void> {
+    const line = this.activeEditor()?.getPosition()?.lineNumber ?? 1;
+    if (!this.doc) return;
+    try {
+      await openUrl(await githubUrl(this.doc.path, line));
+    } catch (error) {
+      this.renderTitle(`GitHub: ${error}`);
+    }
+  }
+
+  private scheduleBlame(): void {
+    clearTimeout(this.blameTimer);
+    this.blameTimer = setTimeout(() => void this.loadBlame(), BLAME_DELAY_MS);
+  }
+
+  /** Unsaved edits shift line numbers away from the file on disk, so blame waits for a save. */
+  private async loadBlame(): Promise<void> {
+    const doc = this.doc;
+    const line = this.activeEditor()?.getPosition()?.lineNumber;
+    if (!doc || !line || doc.readOnly || this.isDirty()) return this.setBlame('');
+    const blame = await gitBlameLine(doc.path, line).catch(() => null);
+    if (doc !== this.doc) return;
+    if (!blame) return this.setBlame('');
+    if (!blame.hash) return this.setBlame('Not committed yet');
+    this.setBlame(`${blame.author}, ${timeAgo(blame.time, Date.now() / 1000)} · ${blame.summary} (${blame.hash})`);
+  }
+
+  private setBlame(text: string): void {
+    if (text === this.blame) return;
+    this.blame = text;
+    this.renderTitle();
+  }
+
+  /** Save, note, GitHub and blame work the same in the plain editor and the right side of the diff. */
+  private addCommands(target: monaco.editor.IStandaloneCodeEditor): void {
+    target.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
+    target.addAction({
+      id: 'ccterm.note',
+      label: 'Note for Claude…',
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyN],
+      contextMenuGroupId: 'navigation',
+      run: () => this.noteForClaude(),
+    });
+    target.addAction({
+      id: 'ccterm.github',
+      label: 'Open Line on GitHub',
+      contextMenuGroupId: 'navigation',
+      run: () => void this.openOnGithub(),
+    });
+    target.onDidChangeCursorPosition(() => this.scheduleBlame());
+  }
+
   private async save(): Promise<void> {
     if (!this.doc || this.doc.readOnly) return;
     const { path, model } = this.doc;
     await writeText(path, model.getValue()).catch((error: unknown) => this.renderTitle(`Save failed: ${error}`));
     this.doc.savedVersion = model.getAlternativeVersionId();
     this.renderTitle();
+    this.scheduleBlame();
   }
 
   private isDirty(): boolean {
@@ -134,7 +255,10 @@ export class EditorPanel {
     const original =
       originalText === null ? null : monaco.editor.createModel(originalText, undefined, monaco.Uri.parse(`head:${path}`));
     this.doc = { path, model, original, readOnly, savedVersion: model.getAlternativeVersionId() };
-    model.onDidChangeContent(() => this.renderTitle());
+    model.onDidChangeContent(() => {
+      this.blame = '';
+      this.renderTitle();
+    });
     this.el.hidden = false;
     this.renderTitle();
     return model;
@@ -147,6 +271,7 @@ export class EditorPanel {
     this.doc?.original?.dispose();
     this.doc = null;
     this.discardArmed = false;
+    this.blame = '';
   }
 
   private renderTitle(message = ''): void {
@@ -154,7 +279,9 @@ export class EditorPanel {
     const mode = this.doc.original ? 'diff vs HEAD' : '';
     const flags = [this.isDirty() ? '● unsaved' : '', this.doc.readOnly ? 'read-only' : '', mode].filter(Boolean);
     this.title.innerHTML = `<span class="path">${escapeHtml(shortenHome(this.doc.path, this.home))}</span>
-      <span class="flags">${escapeHtml([...flags, message].filter(Boolean).join(' · '))}</span>`;
+      <span class="flags">${escapeHtml([...flags, message].filter(Boolean).join(' · '))}</span>
+      <span class="blame" title="${escapeHtml(this.blame)}">${escapeHtml(this.blame)}</span>`;
+    for (const button of this.diffButtons) button.hidden = !this.doc.original;
   }
 
   private showError(path: string, error: unknown): undefined {
@@ -186,15 +313,20 @@ export class EditorPanel {
     if (this.editor) return this.editor;
     const host = this.addHost();
     this.editor = monaco.editor.create(host, { ...this.options(), theme: MONACO_THEME_NAME });
-    this.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
+    this.addCommands(this.editor);
     return this.editor;
   }
 
   private ensureDiff(): monaco.editor.IStandaloneDiffEditor {
     if (this.diff) return this.diff;
     const host = this.addHost();
-    this.diff = monaco.editor.createDiffEditor(host, { ...this.options(), theme: MONACO_THEME_NAME, originalEditable: false });
-    this.diff.getModifiedEditor().addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
+    this.diff = monaco.editor.createDiffEditor(host, {
+      ...this.options(),
+      theme: MONACO_THEME_NAME,
+      originalEditable: false,
+      renderSideBySide: this.sideBySide,
+    });
+    this.addCommands(this.diff.getModifiedEditor());
     return this.diff;
   }
 

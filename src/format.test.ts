@@ -9,6 +9,7 @@ import {
   quotePaths,
   resolveIconName,
   resolvePathCandidates,
+  timeAgo,
 } from './format.ts';
 
 test('picks icons by exact name, then longest extension, then default', () => {
@@ -79,6 +80,16 @@ test('reads saved layouts, old folder-only ones included, and drops unsafe sessi
   assert.deepEqual(parseLayout([[{ cwd: '/a', session: 'f3a1-9c' }]]), [[{ cwd: '/a', session: 'f3a1-9c' }]]);
   assert.deepEqual(parseLayout([[{ cwd: '/a', session: 'x; rm -rf ~' }]]), [[{ cwd: '/a' }]]);
   assert.deepEqual(parseLayout('garbage'), []);
+});
+
+test('says how long ago a commit was', () => {
+  const now = 1_000_000_000;
+  assert.equal(timeAgo(now - 30, now), 'just now');
+  assert.equal(timeAgo(now - 5 * 60, now), '5 min ago');
+  assert.equal(timeAgo(now - 3 * 3600, now), '3 h ago');
+  assert.equal(timeAgo(now - 1 * 86400, now), '1 day ago');
+  assert.equal(timeAgo(now - 40 * 86400, now), '1 month ago');
+  assert.equal(timeAgo(now - 800 * 86400, now), '2 years ago');
 });
 
 test('cache countdown is null once expired', () => {

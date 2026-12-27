@@ -690,10 +690,27 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   color: var(--yellow);
 }
 
-#editor header button {
-  font-size: 16px;
+#editor .blame {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-dim);
-  padding: 0 4px;
+}
+
+#editor header button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+#editor header button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .editor-body {

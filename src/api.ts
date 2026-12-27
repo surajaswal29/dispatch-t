@@ -63,6 +63,16 @@ export const ptyReset = () => invoke<void>('pty_reset');
 export const gitInfo = (cwd: string) => invoke<GitInfo | null>('git_info', { cwd });
 export const prInfo = (cwd: string) => invoke<PrInfo | null>('pr_info', { cwd });
 export const gitHeadFile = (root: string, path: string) => invoke<string>('git_head_file', { root, path });
+export interface BlameLine {
+  /** Empty for a line that is not committed yet. */
+  hash: string;
+  author: string;
+  time: number;
+  summary: string;
+}
+
+export const gitBlameLine = (path: string, line: number) => invoke<BlameLine | null>('git_blame_line', { path, line });
+export const githubUrl = (path: string, line: number) => invoke<string>('github_url', { path, line });
 
 export const readDir = (path: string) => invoke<DirEntry[]>('read_dir', { path });
 export const readText = (path: string) => invoke<string>('read_text', { path });

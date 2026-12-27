@@ -1,5 +1,6 @@
 use serde::Serialize;
 use serde_json::Value;
+use std::path::Path;
 use std::process::Command;
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -15,6 +16,15 @@ pub struct GitInfo {
     added: u64,
     removed: u64,
     files: Vec<ChangedFile>,
+}
+
+/// Who last changed one line. `hash` is empty for a line that is not committed yet.
+#[derive(Serialize, Debug)]
+pub struct BlameLine {
+    hash: String,
+    author: String,
+    time: u64,
+    summary: String,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -38,6 +48,36 @@ fn git(cwd: &str, args: &[&str]) -> Option<String> {
     let mut all = vec!["--no-optional-locks"];
     all.extend_from_slice(args);
     run("git", cwd, &all)
+}
+
+/// Parses `git blame --porcelain` for a single line.
+fn parse_blame(out: &str) -> Option<BlameLine> {
+    let mut lines = out.lines();
+    let hash = lines.next()?.split(' ').next()?;
+    let mut line = BlameLine {
+        hash: if hash.bytes().all(|b| b == b'0') { String::new() } else { hash.chars().take(7).collect() },
+        author: String::new(),
+        time: 0,
+        summary: String::new(),
+    };
+    for field in lines.take_while(|l| !l.starts_with('\t')) {
+        let (key, value) = field.split_once(' ').unwrap_or((field, ""));
+        match key {
+            "author" => line.author = value.to_string(),
+            "author-time" => line.time = value.parse().unwrap_or(0),
+            "summary" => line.summary = value.to_string(),
+            _ => {}
+        }
+    }
+    Some(line)
+}
+
+/// The repo root containing `path` and `path` relative to it.
+fn repo_relative(path: &str) -> Option<(String, String)> {
+    let dir = Path::new(path).parent()?.to_str()?;
+    let root = git(dir, &["rev-parse", "--show-toplevel"])?.trim().to_string();
+    let relative = Path::new(path).strip_prefix(&root).ok()?.to_str()?.to_string();
+    Some((root, relative))
 }
 
 /// Sums `git diff --numstat` lines; binary files show `-` and count as zero.
@@ -135,6 +175,31 @@ pub async fn git_head_file(root: String, path: String) -> String {
     git(&root, &["show", &format!("HEAD:{path}")]).unwrap_or_default()
 }
 
+/// Last change to line `line` of the file on disk, for the editor header.
+#[tauri::command]
+pub async fn git_blame_line(path: String, line: u32) -> Option<BlameLine> {
+    let (root, relative) = repo_relative(&path)?;
+    let range = format!("{line},{line}");
+    parse_blame(&git(&root, &["blame", "--porcelain", "-L", &range, "--", &relative])?)
+}
+
+/// GitHub URL for `path` at `line` on the current branch, from `gh browse`.
+#[tauri::command]
+pub async fn github_url(path: String, line: u32) -> Result<String, String> {
+    let (root, relative) = repo_relative(&path).ok_or("not in a git repo")?;
+    let target = format!("{relative}:{line}");
+    let mut args = vec!["browse", target.as_str(), "--no-browser"];
+    let branch = git(&root, &["branch", "--show-current"]).map(|b| b.trim().to_string()).unwrap_or_default();
+    if !branch.is_empty() {
+        args.extend(["--branch", branch.as_str()]);
+    }
+    let out = Command::new("gh").args(&args).current_dir(&root).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +235,16 @@ mod tests {
         assert_eq!(summarize_checks(&json!([pass, {"conclusion": "SKIPPED"}])), "pass");
         assert_eq!(summarize_checks(&json!([])), "");
         assert_eq!(summarize_checks(&Value::Null), "");
+    }
+
+    #[test]
+    fn blame_reads_porcelain_and_marks_uncommitted_lines() {
+        let out = "a1b2c3d4e5f6 12 12 1\nauthor Ada\nauthor-time 1700000000\nsummary Fix tabs\n\tcode\n";
+        let line = parse_blame(out).unwrap();
+        assert_eq!((line.hash.as_str(), line.author.as_str(), line.time, line.summary.as_str()), ("a1b2c3d", "Ada", 1700000000, "Fix tabs"));
+        let uncommitted = "0000000000000000 3 3 1\nauthor Not Committed Yet\nauthor-time 1700000001\nsummary Version of a.ts from a.ts\n";
+        assert_eq!(parse_blame(uncommitted).map(|l| l.hash), Some(String::new()));
+        assert!(parse_blame("").is_none());
     }
 
     #[test]

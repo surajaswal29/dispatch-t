@@ -118,6 +118,12 @@ export class TermPane {
     setTimeout(() => this.write('\r'), SUBMIT_DELAY_MS);
   }
 
+  /** Types `text` into the Claude prompt and starts a new line, without sending. */
+  typePromptLine(text: string): void {
+    this.write(text);
+    setTimeout(() => this.write(NEWLINE_IN_PROMPT), SUBMIT_DELAY_MS);
+  }
+
   /** Types `text` once the shell shows its first prompt (its first OSC 7 report), so rc files cannot eat it. */
   typeWhenReady(text: string): void {
     this.inputWhenReady = text;
