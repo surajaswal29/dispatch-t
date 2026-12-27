@@ -10,6 +10,7 @@ import {
   resolveIconName,
   resolvePathCandidates,
   timeAgo,
+  wheelReports,
 } from './format.ts';
 
 test('picks icons by exact name, then longest extension, then default', () => {
@@ -107,4 +108,11 @@ test('cache countdown is null once expired', () => {
   assert.equal(cacheMinutesLeft(1000 + 61, 1000), 2);
   assert.equal(cacheMinutesLeft(1000, 1000), null);
   assert.equal(cacheMinutesLeft(undefined, 1000), null);
+});
+
+test('wheel reports repeat once per line, in SGR or X10 encoding', () => {
+  assert.equal(wheelReports(-2, 5, 7, true), '\x1b[<64;5;7M\x1b[<64;5;7M');
+  assert.equal(wheelReports(1, 5, 7, true), '\x1b[<65;5;7M');
+  assert.equal(wheelReports(1, 5, 7, false), '\x1b[Ma%\'');
+  assert.equal(wheelReports(-1, 300, 7, false), '\x1b[M`\xff\'');
 });

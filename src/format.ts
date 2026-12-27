@@ -45,6 +45,18 @@ export function parseOsc7(data: string): string | null {
   }
 }
 
+/**
+ * Mouse wheel reports for `lines` lines of scrolling (negative is up) at 1-based cell `col`, `row`:
+ * SGR encoding (mode 1006), or the original X10 bytes, which cannot address past cell 223.
+ */
+export function wheelReports(lines: number, col: number, row: number, sgr: boolean): string {
+  const button = lines < 0 ? 64 : 65;
+  const report = sgr
+    ? `\x1b[<${button};${col};${row}M`
+    : `\x1b[M${String.fromCharCode(32 + button, 32 + Math.min(col, 223), 32 + Math.min(row, 223))}`;
+  return report.repeat(Math.abs(lines));
+}
+
 /** One saved pane: its folder, the last Claude session that ran in it, and its worktree `PORT`. */
 export interface PaneLayout {
   cwd: string;

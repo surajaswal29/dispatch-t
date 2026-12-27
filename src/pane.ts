@@ -9,7 +9,7 @@ import { Terminal } from '@xterm/xterm';
 
 import { ClaudePane, GitInfo, PrInfo, ptyKill, ptyResize, ptySpawn, ptyWrite } from './api.ts';
 import { Config } from './config.ts';
-import { findPathLinks, parseOsc7 } from './format.ts';
+import { findPathLinks, parseOsc7, wheelReports } from './format.ts';
 import { TERMINAL_THEME } from './theme.ts';
 
 /** ESC + CR is what Option+Enter sends; Claude Code reads it as "new line" instead of "submit". */
@@ -37,6 +37,10 @@ export class TermPane {
   private chatView: HTMLElement | null = null;
   private ptyId: number | null = null;
   private inputWhenReady = '';
+  /** Mouse mode 1006 (SGR reports), which xterm applies but does not expose. */
+  private sgrMouse = false;
+  /** Scrolled distance not yet sent as whole lines. */
+  private wheelLines = 0;
 
   cwd: string;
   /** Last Claude session seen here; saved with the layout so a restart can offer `claude --resume`. */
@@ -87,6 +91,10 @@ export class TermPane {
       return true;
     });
     this.term.attachCustomKeyEventHandler((event) => this.handleKey(event));
+    this.term.attachCustomWheelEventHandler((event) => this.handleWheel(event));
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => this.trackSgrMouse(params, true));
+    this.term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => this.trackSgrMouse(params, false));
+    this.term.parser.registerEscHandler({ final: 'c' }, () => this.trackSgrMouse([1006], false));
     this.term.open(view);
     this.loadGpuRenderer();
     this.el.addEventListener('focusin', () => this.events.onFocus(this));
@@ -194,6 +202,42 @@ export class TermPane {
   private handleKey(event: KeyboardEvent): boolean {
     if (event.key !== 'Enter' || !event.shiftKey || event.metaKey || event.ctrlKey) return true;
     if (event.type === 'keydown') this.write(NEWLINE_IN_PROMPT);
+    return false;
+  }
+
+  /**
+   * Apps on the alternate screen (Claude Code's fullscreen mode, vim, less) get one wheel report, or
+   * one arrow key when they did not ask for the mouse, per line scrolled. xterm sends one per wheel
+   * event however far it went and scales trackpad movement down, so scrolling in them crawled.
+   * The normal screen keeps xterm's own scrollback scrolling.
+   */
+  private handleWheel(event: WheelEvent): boolean {
+    const mouse = this.term.modes.mouseTrackingMode;
+    if (this.term.buffer.active.type !== 'alternate' || mouse === 'x10' || event.shiftKey || event.deltaY === 0) return true;
+    event.preventDefault();
+    const screen = this.termView.querySelector('.xterm-screen')!.getBoundingClientRect();
+    const cellHeight = screen.height / this.term.rows;
+    this.wheelLines += event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? event.deltaY / cellHeight : event.deltaY;
+    const lines = Math.trunc(this.wheelLines);
+    if (lines === 0) return false;
+    this.wheelLines -= lines;
+    if (mouse === 'none') {
+      const arrow = (this.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + (lines < 0 ? 'A' : 'B');
+      this.write(arrow.repeat(Math.abs(lines)));
+    } else {
+      const col = Math.floor((event.clientX - screen.left) / (screen.width / this.term.cols)) + 1;
+      const row = Math.floor((event.clientY - screen.top) / cellHeight) + 1;
+      this.write(wheelReports(lines, Math.min(Math.max(col, 1), this.term.cols), Math.min(Math.max(row, 1), this.term.rows), this.sgrMouse));
+    }
+    return false;
+  }
+
+  /**
+   * Follows DECSET/DECRST 1006 and full resets; returns false so xterm still applies them.
+   * shortcut: modes 1015 and 1016 are not followed, so apps using them get X10 reports; add them if one shows up.
+   */
+  private trackSgrMouse(params: (number | number[])[], on: boolean): boolean {
+    if (params.includes(1006)) this.sgrMouse = on;
     return false;
   }
 
