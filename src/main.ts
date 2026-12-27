@@ -8,7 +8,16 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 
-import { claudePanes, copyText, gitInfo, listFiles, prInfo, PrInfo, ptyReset } from './api.ts';
+import {
+  claudePanes,
+  copyText,
+  gitInfo,
+  gitWorktreeAdd,
+  listFiles,
+  prInfo,
+  PrInfo,
+  ptyReset,
+} from './api.ts';
 import { renderBar, STATE_LABELS } from './bar.ts';
 import { loadConfig } from './config.ts';
 import { EditorPanel } from './editor.ts';
@@ -70,8 +79,11 @@ async function main(): Promise<void> {
     onOpenPath: (pane, path, line) => void openPath(pane, path, line),
     onActiveChange: () => {
       renderSidebar();
-      void appWindow.setTitle(`${workspace.activePane?.label ?? 'ccterm'} — ccterm`);
+      void appWindow.setTitle(`${workspace.activeTabName || 'ccterm'} — ccterm`);
       void refreshGit();
+    },
+    onCloseTab: (panes, close) => {
+      if (confirmClose(panes, 'Claude is still working in this tab. Click × again to close it.')) close();
     },
   });
 
@@ -102,7 +114,7 @@ async function main(): Promise<void> {
     palette.ask(`Note for Claude on ${where}…`, 'Enter adds it to the Claude prompt (not sent yet)', (text) => {
       if (!text.trim()) return;
       pane.typePromptLine(`${where}: ${text.trim()}`);
-      showToast(`Note added to ${pane.label}`);
+      showToast(`Note added to ${workspace.activeTabName}`);
     });
   }
 
@@ -174,6 +186,27 @@ async function main(): Promise<void> {
       render();
       pane.focus();
     }, pane.queuedPrompt ?? '');
+  }
+
+  function newWorktreeTab(): void {
+    const root = workspace.activePane?.git?.root;
+    if (!root) return showToast('Focus a pane inside a git repo first.');
+    palette.ask('New worktree branch name…', 'Enter create worktree, open a tab, start claude', (name) => {
+      if (name.trim()) void createWorktree(root, name.trim());
+      else workspace.activePane?.focus();
+    });
+  }
+
+  async function createWorktree(root: string, branch: string): Promise<void> {
+    showToast(`Creating worktree ${branch}…`);
+    try {
+      const { path, port } = await gitWorktreeAdd(root, branch);
+      workspace.newTab([{ cwd: path, port }], branch);
+      workspace.activePane?.typeWhenReady('claude\r');
+      showToast(`Worktree ${branch} ready, PORT=${port}`);
+    } catch (error) {
+      showToast(`Worktree failed: ${error}`);
+    }
   }
 
   // @step - 2 git and PR info for the panes on screen
@@ -282,19 +315,34 @@ async function main(): Promise<void> {
 
   // @step - 5 commands, quick open and shortcuts
   let closeArmedFor: TermPane | null = null;
+  /** True when nothing in `panes` is busy, or on the second request within CLOSE_CONFIRM_MS. */
+  function confirmClose(panes: TermPane[], warning: string): boolean {
+    if (!panes.some((p) => p.isClaudeBusy) || closeArmedFor === panes[0]) {
+      closeArmedFor = null;
+      return true;
+    }
+    closeArmedFor = panes[0];
+    setTimeout(() => (closeArmedFor = null), CLOSE_CONFIRM_MS);
+    showToast(warning);
+    return false;
+  }
+
   function closeFocused(): void {
     if (editor.isOpen && editor.el.contains(document.activeElement)) {
       if (editor.close()) workspace.activePane?.focus();
       return;
     }
     const pane = workspace.activePane;
-    if (pane?.isClaudeBusy && closeArmedFor !== pane) {
-      closeArmedFor = pane;
-      setTimeout(() => (closeArmedFor = null), CLOSE_CONFIRM_MS);
-      return showToast('Claude is still working in this pane. Press Cmd+W again to close it.');
+    if (pane && confirmClose([pane], 'Claude is still working in this pane. Press Cmd+W again to close it.')) {
+      workspace.closePane(pane);
     }
-    closeArmedFor = null;
-    workspace.closePane(pane);
+  }
+
+  function renameTab(): void {
+    palette.ask('Tab name…', 'Enter rename · empty Enter uses the folder name', (name) => {
+      workspace.renameActiveTab(name);
+      workspace.activePane?.focus();
+    }, workspace.activeTabName);
   }
 
   function applyConfig(): void {
@@ -343,7 +391,9 @@ async function main(): Promise<void> {
   const commands: PaletteItem[] = [
     { label: 'Quick open file', detail: '⌘P', run: () => void quickOpen() },
     { label: 'New tab', detail: '⌘T', run: () => workspace.newTab() },
+    { label: 'Rename tab', detail: 'double-click tab', run: renameTab },
     { label: 'Split pane', detail: '⌘D', run: () => workspace.split() },
+    { label: 'New worktree tab (branch, .env files, PORT, claude)', run: newWorktreeTab },
     { label: 'Close pane or editor', detail: '⌘W', run: closeFocused },
     { label: 'Queue prompt for when Claude is done', detail: '⌘J', run: queuePrompt },
     { label: 'Find in terminal', detail: '⌘F', run: () => workspace.activePane?.openSearch() },
@@ -406,7 +456,7 @@ async function main(): Promise<void> {
   });
 
   const layout = parseLayout(storage.get<unknown>('layout', []));
-  for (const panes of layout.length ? layout : [[]]) workspace.newTab(panes);
+  for (const tab of layout.length ? layout : [{ panes: [] }]) workspace.newTab(tab.panes, tab.name);
   workspace.selectTab(0);
 
   every(CLAUDE_REFRESH_MS, refreshClaude, true);

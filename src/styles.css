@@ -456,21 +456,74 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
 .tab {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  flex: none;
+  max-width: 220px;
+  padding: 0 4px 0 0;
   border-radius: 6px 6px 0 0;
   border-top: 2px solid transparent;
   color: var(--text-dim);
   white-space: nowrap;
 }
 
-.tab.active {
-  background: var(--bg-raised);
+.tab:hover {
+  background: var(--bg-hover);
   color: var(--text);
 }
 
-.tab.add {
+.tab.active {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.tab-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 4px 6px 12px;
+}
+
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-close {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
   color: var(--text-dim);
+  visibility: hidden;
+}
+
+.tab:hover .tab-close,
+.tab.active .tab-close,
+.tab-close:focus-visible {
+  visibility: visible;
+}
+
+.tab-close:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.tab-rename {
+  width: 140px;
+  margin: 3px 4px 3px 8px;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.tab.add {
+  flex: none;
+  margin: 0 0 4px 2px;
 }
 
 .color-green {

@@ -52,6 +52,7 @@ pub fn run() {
             git::pr_info,
             git::git_head_file,
             git::list_files,
+            git::git_worktree_add,
             git::git_blame_line,
             git::github_url,
             files::read_dir,

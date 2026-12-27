@@ -76,10 +76,21 @@ test('decodes OSC 7 folder reports', () => {
 });
 
 test('reads saved layouts, old folder-only ones included, and drops unsafe session ids', () => {
-  assert.deepEqual(parseLayout([['/a', '/b'], []]), [[{ cwd: '/a' }, { cwd: '/b' }]]);
-  assert.deepEqual(parseLayout([[{ cwd: '/a', session: 'f3a1-9c' }]]), [[{ cwd: '/a', session: 'f3a1-9c' }]]);
-  assert.deepEqual(parseLayout([[{ cwd: '/a', session: 'x; rm -rf ~' }]]), [[{ cwd: '/a' }]]);
+  assert.deepEqual(parseLayout([['/a', '/b'], []]), [{ panes: [{ cwd: '/a' }, { cwd: '/b' }] }]);
+  assert.deepEqual(parseLayout([[{ cwd: '/a', session: 'f3a1-9c' }]]), [{ panes: [{ cwd: '/a', session: 'f3a1-9c' }] }]);
+  assert.deepEqual(parseLayout([[{ cwd: '/a', session: 'x; rm -rf ~' }]]), [{ panes: [{ cwd: '/a' }] }]);
+  assert.deepEqual(parseLayout([[{ cwd: '/a', port: 3002 }, { cwd: '/b', port: '3003' }]]), [
+    { panes: [{ cwd: '/a', port: 3002 }, { cwd: '/b' }] },
+  ]);
   assert.deepEqual(parseLayout('garbage'), []);
+});
+
+test('reads named tabs and ignores blank names', () => {
+  assert.deepEqual(parseLayout([{ name: 'api', panes: [{ cwd: '/a' }] }, { name: ' ', panes: ['/b'] }]), [
+    { name: 'api', panes: [{ cwd: '/a' }] },
+    { panes: [{ cwd: '/b' }] },
+  ]);
+  assert.deepEqual(parseLayout([{ name: 'empty', panes: [] }]), []);
 });
 
 test('says how long ago a commit was', () => {

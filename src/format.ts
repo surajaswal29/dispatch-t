@@ -41,29 +41,45 @@ export function parseOsc7(data: string): string | null {
   }
 }
 
-/** One saved pane: its folder and the last Claude session that ran in it. */
+/** One saved pane: its folder, the last Claude session that ran in it, and its worktree `PORT`. */
 export interface PaneLayout {
   cwd: string;
   session?: string;
+  port?: number;
+}
+
+/** One saved tab: an optional name the user gave it, and its panes. */
+export interface TabLayout {
+  name?: string;
+  panes: PaneLayout[];
 }
 
 const SESSION_ID = /^[\w-]+$/;
 
 /**
- * Saved tabs from storage. Accepts the v1 format (folders only) and drops session ids that are
- * not plain ids, because restore types the id into a shell.
+ * Saved tabs from storage. Accepts the older formats (a tab as a bare array of folders or panes)
+ * and drops session ids that are not plain ids, because restore types the id into a shell.
  */
-export function parseLayout(raw: unknown): PaneLayout[][] {
+export function parseLayout(raw: unknown): TabLayout[] {
   if (!Array.isArray(raw)) return [];
   const toPane = (entry: unknown): PaneLayout | null => {
     if (typeof entry === 'string') return { cwd: entry };
-    const { cwd, session } = (entry ?? {}) as Partial<PaneLayout>;
+    const { cwd, session, port } = (entry ?? {}) as Partial<PaneLayout>;
     if (typeof cwd !== 'string') return null;
-    return typeof session === 'string' && SESSION_ID.test(session) ? { cwd, session } : { cwd };
+    return {
+      cwd,
+      ...(typeof session === 'string' && SESSION_ID.test(session) ? { session } : {}),
+      ...(Number.isInteger(port) ? { port } : {}),
+    };
   };
-  return raw
-    .map((tab) => (Array.isArray(tab) ? tab.map(toPane).filter((p): p is PaneLayout => p !== null) : []))
-    .filter((tab) => tab.length > 0);
+  const toPanes = (entries: unknown) =>
+    Array.isArray(entries) ? entries.map(toPane).filter((p): p is PaneLayout => p !== null) : [];
+  const toTab = (entry: unknown): TabLayout => {
+    if (Array.isArray(entry)) return { panes: toPanes(entry) };
+    const { name, panes } = (entry ?? {}) as Partial<TabLayout>;
+    return { ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}), panes: toPanes(panes) };
+  };
+  return raw.map(toTab).filter((tab) => tab.panes.length > 0);
 }
 
 /** The parts of a VS Code icon theme manifest used to pick an icon. */

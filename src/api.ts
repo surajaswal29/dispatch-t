@@ -53,8 +53,13 @@ export interface ClaudePane {
   state_at: number | null;
 }
 
-export const ptySpawn = (cwd: string | null, cols: number, rows: number, onData: Channel<ArrayBuffer>) =>
-  invoke<number>('pty_spawn', { cwd, cols, rows, onData });
+export const ptySpawn = (
+  cwd: string | null,
+  port: number | null,
+  cols: number,
+  rows: number,
+  onData: Channel<ArrayBuffer>,
+) => invoke<number>('pty_spawn', { cwd, port, cols, rows, onData });
 export const ptyWrite = (id: number, data: string) => invoke<void>('pty_write', { id, data });
 export const ptyResize = (id: number, cols: number, rows: number) => invoke<void>('pty_resize', { id, cols, rows });
 export const ptyKill = (id: number) => invoke<void>('pty_kill', { id });
@@ -73,6 +78,8 @@ export interface BlameLine {
 
 export const gitBlameLine = (path: string, line: number) => invoke<BlameLine | null>('git_blame_line', { path, line });
 export const githubUrl = (path: string, line: number) => invoke<string>('github_url', { path, line });
+export const gitWorktreeAdd = (root: string, branch: string) =>
+  invoke<{ path: string; port: number }>('git_worktree_add', { root, branch });
 
 export const readDir = (path: string) => invoke<DirEntry[]>('read_dir', { path });
 export const readText = (path: string) => invoke<string>('read_text', { path });

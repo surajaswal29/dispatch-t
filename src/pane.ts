@@ -41,6 +41,8 @@ export class TermPane {
   sessionId: string | null = null;
   /** Prompt to send when Claude next goes to done. */
   queuedPrompt: string | null = null;
+  /** `PORT` for the shell; set before `start()`. */
+  port: number | null = null;
   git: GitInfo | null = null;
   pr: PrInfo | null = null;
   claude: ClaudePane | null = null;
@@ -106,7 +108,7 @@ export class TermPane {
       if (bytes.byteLength === 0) this.events.onExit(this);
       else this.term.write(new Uint8Array(bytes));
     };
-    this.ptyId = await ptySpawn(this.cwd, this.term.cols, this.term.rows, output);
+    this.ptyId = await ptySpawn(this.cwd, this.port, this.term.cols, this.term.rows, output);
   }
 
   write(data: string): void {

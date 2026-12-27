@@ -1,7 +1,10 @@
 use serde::Serialize;
 use serde_json::Value;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const BASE_PORT: u16 = 3000;
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct ChangedFile {
@@ -16,6 +19,12 @@ pub struct GitInfo {
     added: u64,
     removed: u64,
     files: Vec<ChangedFile>,
+}
+
+#[derive(Serialize)]
+pub struct NewWorktree {
+    path: String,
+    port: u16,
 }
 
 /// Who last changed one line. `hash` is empty for a line that is not committed yet.
@@ -48,6 +57,37 @@ fn git(cwd: &str, args: &[&str]) -> Option<String> {
     let mut all = vec!["--no-optional-locks"];
     all.extend_from_slice(args);
     run("git", cwd, &all)
+}
+
+/// Like `git`, but returns git's own message on failure so the page can show why.
+fn git_checked(cwd: &str, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git").args(args).current_dir(cwd).output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+/// Worktree paths from `git worktree list --porcelain`; git always lists the main one first.
+fn parse_worktrees(out: &str) -> Vec<&str> {
+    out.lines().filter_map(|line| line.strip_prefix("worktree ")).collect()
+}
+
+/// `<main repo>-<branch>` beside the main repo, matching the `speechcake-4` style of folders.
+fn worktree_dir(main: &str, branch: &str) -> PathBuf {
+    let main = Path::new(main);
+    let name = main.file_name().unwrap_or_default().to_string_lossy();
+    main.with_file_name(format!("{name}-{}", branch.replace('/', "-")))
+}
+
+/// `.env*` files among `git ls-files --others --ignored --directory -z`, which lists whole
+/// ignored folders (`node_modules/`) as one entry, so the scan stays fast.
+fn env_files(out: &str) -> Vec<&str> {
+    out.split('\0')
+        .filter(|path| !path.is_empty() && !path.ends_with('/'))
+        .filter(|path| path.rsplit('/').next().is_some_and(|name| name.starts_with(".env")))
+        .collect()
 }
 
 /// Parses `git blame --porcelain` for a single line.
@@ -200,6 +240,30 @@ pub async fn github_url(path: String, line: u32) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Creates branch `branch` from HEAD in a new worktree beside the main repo and copies this
+/// worktree's git-ignored `.env*` files into it. The port is 3000 + the new worktree's position
+/// in `git worktree list`, so parallel dev servers do not collide.
+#[tauri::command]
+pub async fn git_worktree_add(root: String, branch: String) -> Result<NewWorktree, String> {
+    let list = git_checked(&root, &["worktree", "list", "--porcelain"])?;
+    let main = parse_worktrees(&list).first().copied().ok_or("no worktrees found")?.to_string();
+    let dir = worktree_dir(&main, &branch);
+    let path = dir.to_string_lossy().into_owned();
+    git_checked(&root, &["worktree", "add", "-b", &branch, &path])?;
+
+    let ignored = git(&root, &["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]);
+    for file in env_files(&ignored.unwrap_or_default()) {
+        let target = dir.join(file);
+        if let Some(parent) = target.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::copy(Path::new(&root).join(file), target);
+    }
+
+    let count = parse_worktrees(&git_checked(&root, &["worktree", "list", "--porcelain"])?).len();
+    Ok(NewWorktree { path, port: BASE_PORT + count.saturating_sub(1) as u16 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +299,23 @@ mod tests {
         assert_eq!(summarize_checks(&json!([pass, {"conclusion": "SKIPPED"}])), "pass");
         assert_eq!(summarize_checks(&json!([])), "");
         assert_eq!(summarize_checks(&Value::Null), "");
+    }
+
+    #[test]
+    fn worktree_list_gives_paths_main_first() {
+        let out = "worktree /w/app\nHEAD abc\nbranch refs/heads/main\n\nworktree /w/app-4\nHEAD def\ndetached\n\n";
+        assert_eq!(parse_worktrees(out), vec!["/w/app", "/w/app-4"]);
+    }
+
+    #[test]
+    fn new_worktree_sits_next_to_the_main_repo() {
+        assert_eq!(worktree_dir("/w/app", "feat/login"), PathBuf::from("/w/app-feat-login"));
+    }
+
+    #[test]
+    fn env_files_skip_ignored_folders_and_other_files() {
+        let out = ".env\0client/.env.local\0node_modules/\0.envrc-dir/\0dist/app.js\0server/env.ts\0";
+        assert_eq!(env_files(out), vec![".env", "client/.env.local"]);
     }
 
     #[test]
