@@ -2,7 +2,7 @@
 
 Dispatch is a lightweight macOS terminal built for working with Claude Code across several
 git worktrees. It is a Tauri v2 app (Rust backend, TypeScript frontend, about 2,100 lines)
-and lives in `~/ccterm`. It runs in dev mode only for now; there is no packaged `.app` yet.
+and lives in `~/dispatch-t`. It runs in dev mode only for now; there is no packaged `.app` yet.
 
 ## 1. What it does
 
@@ -24,7 +24,7 @@ Prerequisites (already done on this Mac): Node 26, Rust (`rustup`), Xcode comman
 `git`, `gh` (logged in, for PR info), `tree`.
 
 ```bash
-cd ~/ccterm
+cd ~/dispatch-t
 npm install            # frontend packages
 ```
 
@@ -36,7 +36,7 @@ Rust crates download on the first run. Nothing in `~/.claude/settings.json` need
 ### Start and stop
 
 ```bash
-cd ~/ccterm && npm run tauri dev
+cd ~/dispatch-t && npm run tauri dev
 ```
 
 - The first build takes a few minutes; later starts take seconds.
@@ -97,10 +97,10 @@ Optional file `~/.config/dispatch/config.json`. Every key is optional:
 No global Claude settings are changed. The chain is:
 
 1. Every pane shell gets `DISPATCH_PANE=<id>`, `DISPATCH_STATE_DIR=~/.cache/dispatch/panes`
-   and `DISPATCH_HOME=~/ccterm`, and loses any inherited Claude session variables.
+   and `DISPATCH_HOME=~/dispatch-t`, and loses any inherited Claude session variables.
 2. zsh starts with Dispatch's dotfiles (`shell/zsh/`). They load your own `~/.zshenv`,
    `~/.zprofile` and `~/.zshrc` first, then add: folder reporting (OSC 7), the `ls` / `lt` tree,
-   and `alias claude='claude --settings ~/ccterm/scripts/claude-settings.json'`.
+   and `alias claude='claude --settings ~/dispatch-t/scripts/claude-settings.json'`.
 3. That settings file adds, for sessions started in Dispatch only:
    - a **status line** (`scripts/dispatch-statusline.sh`) that saves Claude's status JSON to
      `<pane>.status.json`, then passes it on to your usual status line, so its look does not change;
@@ -112,7 +112,7 @@ No global Claude settings are changed. The chain is:
 
 ## 6. Development
 
-| Task | Command (from `~/ccterm`) |
+| Task | Command (from `~/dispatch-t`) |
 | --- | --- |
 | Run | `npm run tauri dev` |
 | Typecheck | `npx tsc --noEmit` |
