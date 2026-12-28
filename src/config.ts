@@ -9,6 +9,8 @@ export interface Config {
   /** Option acts as Meta (Alt-word jumps, Option+Enter); turn off to type characters like # or € with Option. */
   optionIsMeta: boolean;
   startDir: string | null;
+  /** Dispatch's chip prompt (folder, branch, time) instead of the user's own; applies to new panes. */
+  shortPrompt: boolean;
   cursorStyle: 'block' | 'bar' | 'underline';
   cursorBlink: boolean;
   /** System notification when a pane you are not watching goes to "needs you" or "done". */
@@ -22,6 +24,7 @@ const DEFAULTS: Config = {
   scrollback: 10000,
   optionIsMeta: true,
   startDir: null,
+  shortPrompt: true,
   cursorStyle: 'block',
   cursorBlink: true,
   notifyClaude: true,

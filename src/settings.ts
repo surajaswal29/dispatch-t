@@ -11,6 +11,7 @@ const FIELDS: Field[] = [
   { key: 'cursorBlink', kind: 'checkbox' },
   { key: 'scrollback', kind: 'number' },
   { key: 'optionIsMeta', kind: 'checkbox' },
+  { key: 'shortPrompt', kind: 'checkbox' },
   { key: 'startDir', kind: 'text' },
   { key: 'notifyClaude', kind: 'checkbox' },
 ];

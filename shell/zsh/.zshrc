@@ -40,5 +40,24 @@ if [[ -o interactive && -z $CLAUDECODE ]] && (( $+commands[tree] )); then
   lt() { command tree -C --dirsfirst --gitignore -L "${LT_DEPTH:-2}" "$@"; }
 fi
 
+# Dispatch prompt setting: Warp-style chips for the folder, git branch and time, then input on its own
+# line after a ❯ that turns red when the last command failed. No user@host, and no git status, which is
+# slow in big repos (the pane bar shows the changes). Prompt themes that redraw PROMPT keep theirs.
+if [[ -n $DISPATCH_SHORT_PROMPT ]]; then
+  autoload -Uz vcs_info
+  zstyle ':vcs_info:*' enable git
+  zstyle ':vcs_info:git:*' formats '%b'
+  zstyle ':vcs_info:git:*' actionformats '%b|%a'
+  _dispatch_branch_chip() {
+    vcs_info
+    _dispatch_branch=
+    [[ -n $vcs_info_msg_0_ ]] && _dispatch_branch=" %K{#292e42}%F{#bb9af7} $vcs_info_msg_0_ %f%k"
+  }
+  add-zsh-hook precmd _dispatch_branch_chip
+  setopt prompt_subst
+  PROMPT=$'%K{#292e42}%F{#7aa2f7} %~ %f%k${_dispatch_branch}'
+  PROMPT+=$' %K{#292e42}%F{#737aa2} %D{%-I:%M %p} %f%k\n%(?.%F{#9ece6a}.%F{#f7768e})❯%f '
+fi
+
 # Claude sessions started here report status and state to Dispatch; ~/.claude/settings.json stays untouched.
 alias claude='command claude --settings "$DISPATCH_HOME/scripts/claude-settings.json"'

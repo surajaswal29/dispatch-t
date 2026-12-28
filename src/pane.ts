@@ -62,7 +62,7 @@ export class TermPane {
   claude: ClaudePane | null = null;
 
   constructor(
-    config: Config,
+    private readonly config: Config,
     cwd: string,
     private readonly events: PaneEvents,
   ) {
@@ -142,7 +142,7 @@ export class TermPane {
       if (bytes.byteLength === 0) this.events.onExit(this);
       else this.term.write(new Uint8Array(bytes));
     };
-    this.ptyId = await ptySpawn(this.cwd, this.port, this.term.cols, this.term.rows, output);
+    this.ptyId = await ptySpawn(this.cwd, this.port, this.config.shortPrompt, this.term.cols, this.term.rows, output);
   }
 
   write(data: string): void {

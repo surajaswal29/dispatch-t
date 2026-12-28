@@ -86,8 +86,9 @@ fn forward_batched(chunks: Receiver<Vec<u8>>, on_data: Channel<InvokeResponseBod
 }
 
 /// The login shell for pane `id`: in `cwd` (home if missing), with Dispatch's variables and
-/// without the launching Claude session's. `port` (worktree tabs) becomes `PORT`.
-fn shell_command(id: u32, cwd: Option<String>, port: Option<u16>) -> CommandBuilder {
+/// without the launching Claude session's. `port` (worktree tabs) becomes `PORT`; `short_prompt`
+/// asks `shell/zsh/.zshrc` to drop user@host from the prompt.
+fn shell_command(id: u32, cwd: Option<String>, port: Option<u16>, short_prompt: bool) -> CommandBuilder {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let mut cmd = CommandBuilder::new(&shell);
     cmd.arg("-l");
@@ -105,6 +106,9 @@ fn shell_command(id: u32, cwd: Option<String>, port: Option<u16>) -> CommandBuil
     if let Some(port) = port {
         cmd.env("PORT", port.to_string());
     }
+    if short_prompt {
+        cmd.env("DISPATCH_SHORT_PROMPT", "1");
+    }
     if shell.ends_with("zsh") {
         if let Ok(user_zdotdir) = std::env::var("ZDOTDIR") {
             cmd.env("DISPATCH_USER_ZDOTDIR", user_zdotdir);
@@ -120,13 +124,14 @@ pub fn pty_spawn(
     panes: State<Panes>,
     cwd: Option<String>,
     port: Option<u16>,
+    short_prompt: bool,
     cols: u16,
     rows: u16,
     on_data: Channel<InvokeResponseBody>,
 ) -> Result<u32, String> {
     let id = panes.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     let pair = native_pty_system().openpty(size(cols, rows)).map_err(err)?;
-    let child = pair.slave.spawn_command(shell_command(id, cwd, port)).map_err(err)?;
+    let child = pair.slave.spawn_command(shell_command(id, cwd, port, short_prompt)).map_err(err)?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(err)?;
     let writer = pair.master.take_writer().map_err(err)?;
@@ -188,7 +193,7 @@ mod tests {
             std::env::set_var("CLAUDECODE", "1");
             std::env::set_var("CLAUDE_CODE_SESSION_ID", "parent-session");
         }
-        let cmd = shell_command(7, None, None);
+        let cmd = shell_command(7, None, None, false);
         assert_eq!(cmd.get_env("CLAUDECODE"), None);
         assert_eq!(cmd.get_env("CLAUDE_CODE_SESSION_ID"), None);
         assert_eq!(cmd.get_env("DISPATCH_PANE").and_then(|v| v.to_str()), Some("7"));
@@ -196,6 +201,12 @@ mod tests {
 
     #[test]
     fn worktree_pane_gets_its_port() {
-        assert_eq!(shell_command(1, None, Some(3002)).get_env("PORT").and_then(|v| v.to_str()), Some("3002"));
+        assert_eq!(shell_command(1, None, Some(3002), false).get_env("PORT").and_then(|v| v.to_str()), Some("3002"));
+    }
+
+    #[test]
+    fn short_prompt_is_passed_to_the_shell_only_when_on() {
+        assert_eq!(shell_command(1, None, None, true).get_env("DISPATCH_SHORT_PROMPT").and_then(|v| v.to_str()), Some("1"));
+        assert_eq!(shell_command(1, None, None, false).get_env("DISPATCH_SHORT_PROMPT"), None);
     }
 }

@@ -66,10 +66,11 @@ export interface ClaudePane {
 export const ptySpawn = (
   cwd: string | null,
   port: number | null,
+  shortPrompt: boolean,
   cols: number,
   rows: number,
   onData: Channel<ArrayBuffer>,
-) => invoke<number>('pty_spawn', { cwd, port, cols, rows, onData });
+) => invoke<number>('pty_spawn', { cwd, port, shortPrompt, cols, rows, onData });
 export const ptyWrite = (id: number, data: string) => invoke<void>('pty_write', { id, data });
 export const ptyResize = (id: number, cols: number, rows: number) => invoke<void>('pty_resize', { id, cols, rows });
 export const ptyKill = (id: number) => invoke<void>('pty_kill', { id });
