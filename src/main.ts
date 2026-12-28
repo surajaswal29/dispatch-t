@@ -60,6 +60,12 @@ function every(ms: number, task: () => Promise<void>, whenHidden = false): void 
 }
 
 const byId = (id: string) => document.getElementById(id)!;
+
+/** Fades out the splash in index.html; also on a failed start, so the window never stays stuck on it. */
+function showApp(): void {
+  document.body.classList.add('ready');
+  setTimeout(() => document.getElementById('splash')?.remove(), 300);
+}
 const prKey = (pane: TermPane) => (pane.git ? `${pane.git.root}@${pane.git.branch}` : '');
 
 async function main(): Promise<void> {
@@ -643,10 +649,14 @@ async function main(): Promise<void> {
   const layout = parseLayout(storage.get<unknown>('layout', []));
   for (const tab of layout.length ? layout : [{ panes: [] }]) workspace.newTab(tab.panes, tab.name);
   workspace.selectTab(0);
+  showApp();
 
   every(CLAUDE_REFRESH_MS, refreshClaude, true);
   every(GIT_REFRESH_MS, refreshGit);
   every(PR_REFRESH_MS, refreshPr);
 }
 
-void main();
+main().catch((error: unknown) => {
+  console.error(error);
+  showApp();
+});

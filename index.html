@@ -4,10 +4,73 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dispatch</title>
+    <!-- Inline so it paints before the module styles load: until main.ts adds .ready, only the splash shows. -->
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #1a1b26;
+      }
+      body:not(.ready) > :not(#splash) {
+        visibility: hidden;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 14px;
+        background: #1a1b26;
+        color: #737aa2;
+        font: 13px -apple-system, BlinkMacSystemFont, sans-serif;
+        letter-spacing: 0.04em;
+        transition: opacity 0.2s;
+      }
+      body.ready #splash {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #splash svg {
+        width: 72px;
+        height: 72px;
+      }
+      #splash .splash-bar {
+        animation: splash-pulse 1.2s ease-in-out infinite;
+      }
+      #splash .splash-bar:nth-of-type(2) {
+        animation-delay: 0.2s;
+      }
+      #splash .splash-bar:nth-of-type(3) {
+        animation-delay: 0.4s;
+      }
+      @keyframes splash-pulse {
+        50% {
+          opacity: 0.3;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash .splash-bar {
+          animation: none;
+        }
+      }
+    </style>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
 
   <body>
+    <div id="splash" role="status" aria-label="Loading Dispatch">
+      <svg viewBox="100 100 824 824" aria-hidden="true">
+        <rect x="100" y="100" width="824" height="824" rx="185" fill="#24283b" />
+        <path d="M262 370 L404 512 L262 654" fill="none" stroke="#c0caf5" stroke-width="68" stroke-linecap="round" stroke-linejoin="round" />
+        <rect class="splash-bar" x="488" y="342" width="290" height="64" rx="32" fill="#9ece6a" />
+        <rect class="splash-bar" x="488" y="480" width="226" height="64" rx="32" fill="#7aa2f7" />
+        <rect class="splash-bar" x="488" y="618" width="162" height="64" rx="32" fill="#ff9e64" />
+      </svg>
+      <span>Dispatch</span>
+    </div>
     <div id="app">
       <aside id="sidebar" aria-label="Sidebar">
         <section class="side-section sessions-section">
