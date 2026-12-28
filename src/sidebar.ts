@@ -45,7 +45,14 @@ export function renderChanges(el: HTMLElement, git: GitInfo | null): void {
     (file, index) =>
       `<button class="change" data-index="${index}" title="${escapeHtml(file.path)}">` +
       `<span class="change-status s-${escapeHtml(file.status.replace('??', 'U'))}">${escapeHtml(file.status)}</span>` +
-      `${escapeHtml(file.path)}</button>`,
+      `<span class="change-path">${escapeHtml(file.path)}</span>${lineCounts(file.added, file.removed)}</button>`,
   );
   setHtml(el, rows.join(''));
 }
+
+/** `+12 −3`, leaving out a side that is zero. */
+export function lineCounts(added: number, removed: number): string {
+  const parts = [added ? `<b class="add">+${added}</b>` : '', removed ? `<b class="del">−${removed}</b>` : ''];
+  return `<span class="line-counts">${parts.filter(Boolean).join(' ')}</span>`;
+}
+

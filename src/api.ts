@@ -5,6 +5,9 @@ import type { TranscriptEvent } from './conversation-model.ts';
 export interface ChangedFile {
   path: string;
   status: string;
+  /** Lines vs HEAD; zero for untracked, binary and renamed files. */
+  added: number;
+  removed: number;
 }
 
 export interface GitInfo {

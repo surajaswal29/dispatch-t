@@ -36,7 +36,7 @@ import { MenuEntry, showMenu } from './menus.ts';
 import { Palette, PaletteItem } from './palette.ts';
 import { TermPane } from './pane.ts';
 import { bindSettings } from './settings.ts';
-import { renderApprovals, renderChanges, renderSessions } from './sidebar.ts';
+import { lineCounts, renderApprovals, renderChanges, renderSessions } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
 import { Workspace } from './workspace.ts';
 
@@ -433,7 +433,7 @@ async function main(): Promise<void> {
     byId('sessions-empty').hidden = sessionCount > 0;
     const active = workspace.activePane;
     const git = active?.git ?? null;
-    byId('changes-count').textContent = git?.files.length ? String(git.files.length) : '';
+    setHtml(byId('changes-count'), git?.files.length ? `${git.files.length} ${lineCounts(git.added, git.removed)}` : '');
     renderChanges(byId('changes'), git);
     if (!active) return;
     const signature = `${git?.root}\n${(git?.files ?? []).map((f) => `${f.status} ${f.path}`).join('\n')}`;

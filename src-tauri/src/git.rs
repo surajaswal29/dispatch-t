@@ -1,5 +1,6 @@
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,6 +11,8 @@ const BASE_PORT: u16 = 3000;
 pub struct ChangedFile {
     path: String,
     status: String,
+    added: u64,
+    removed: u64,
 }
 
 #[derive(Serialize)]
@@ -129,14 +132,18 @@ fn repo_relative(path: &str) -> Option<(String, String)> {
     Some((root, relative))
 }
 
-/// Sums `git diff --numstat` lines; binary files show `-` and count as zero.
-fn parse_numstat(out: &str) -> (u64, u64) {
-    out.lines().fold((0, 0), |(added, removed), line| {
-        let mut cols = line.split('\t');
-        let a = cols.next().and_then(|n| n.parse().ok()).unwrap_or(0);
-        let r = cols.next().and_then(|n| n.parse().ok()).unwrap_or(0);
-        (added + a, removed + r)
-    })
+/// Lines added and removed per path from `git diff --numstat`; binary files show `-` and count as zero.
+/// shortcut: renames print as `old => new` and untracked files are absent, so those show no counts;
+/// switch to `--numstat -z` if rename counts matter.
+fn parse_numstat(out: &str) -> HashMap<String, (u64, u64)> {
+    out.lines()
+        .filter_map(|line| {
+            let mut cols = line.splitn(3, '\t');
+            let a = cols.next()?.parse().unwrap_or(0);
+            let r = cols.next()?.parse().unwrap_or(0);
+            Some((cols.next()?.to_string(), (a, r)))
+        })
+        .collect()
 }
 
 /// Parses `git status --porcelain=v1 -z`. Renames and copies carry the old path as an
@@ -152,7 +159,7 @@ fn parse_porcelain(out: &str) -> Vec<ChangedFile> {
         if status.contains('R') || status.contains('C') {
             entries.next();
         }
-        files.push(ChangedFile { path: entry[3..].to_string(), status });
+        files.push(ChangedFile { path: entry[3..].to_string(), status, added: 0, removed: 0 });
     }
     files
 }
@@ -213,8 +220,12 @@ pub async fn git_info(cwd: String) -> Option<GitInfo> {
         .filter(|b| !b.is_empty())
         .or_else(|| git(&root, &["rev-parse", "--short", "HEAD"]).map(|h| h.trim().to_string()))
         .unwrap_or_default();
-    let (added, removed) = parse_numstat(&git(&root, &["diff", "HEAD", "--numstat"]).unwrap_or_default());
-    let files = parse_porcelain(&git(&root, &["status", "--porcelain=v1", "-z", "-uall"]).unwrap_or_default());
+    let counts = parse_numstat(&git(&root, &["diff", "HEAD", "--numstat"]).unwrap_or_default());
+    let (added, removed) = counts.values().fold((0, 0), |(a, r), (fa, fr)| (a + fa, r + fr));
+    let mut files = parse_porcelain(&git(&root, &["status", "--porcelain=v1", "-z", "-uall"]).unwrap_or_default());
+    for file in &mut files {
+        (file.added, file.removed) = counts.get(&file.path).copied().unwrap_or_default();
+    }
     Some(GitInfo { root, branch, added, removed, files })
 }
 
@@ -314,9 +325,12 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn numstat_sums_and_skips_binary() {
-        assert_eq!(parse_numstat("10\t2\ta.ts\n-\t-\timg.png\n5\t0\tb.ts\n"), (15, 2));
-        assert_eq!(parse_numstat(""), (0, 0));
+    fn numstat_counts_lines_per_file_and_skips_binary() {
+        let counts = parse_numstat("10\t2\ta.ts\n-\t-\timg.png\n5\t0\tsrc/b c.ts\n");
+        assert_eq!(counts.get("a.ts"), Some(&(10, 2)));
+        assert_eq!(counts.get("img.png"), Some(&(0, 0)));
+        assert_eq!(counts.get("src/b c.ts"), Some(&(5, 0)));
+        assert!(parse_numstat("").is_empty());
     }
 
     #[test]
