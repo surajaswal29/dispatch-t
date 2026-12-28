@@ -5,11 +5,13 @@ import {
   accountLimit,
   cacheMinutesLeft,
   findPathLinks,
+  firstUnused,
   parseLayout,
   parseOsc7,
   quotePaths,
   resolveIconName,
   resolvePathCandidates,
+  TAB_COLORS,
   timeAgo,
   timeUntil,
   wheelReports,
@@ -94,6 +96,22 @@ test('reads named tabs and ignores blank names', () => {
     { panes: [{ cwd: '/b' }] },
   ]);
   assert.deepEqual(parseLayout([{ name: 'empty', panes: [] }]), []);
+});
+
+test('keeps a known tab colour and icon and drops anything else', () => {
+  assert.deepEqual(
+    parseLayout([
+      { color: 'cyan', icon: 'bug', panes: ['/a'] },
+      { color: 'url(x)', icon: 'x" onclick="y', panes: ['/b'] },
+    ]),
+    [{ color: 'cyan', icon: 'bug', panes: [{ cwd: '/a' }] }, { panes: [{ cwd: '/b' }] }],
+  );
+});
+
+test('gives each new tab an option no other tab uses, then repeats', () => {
+  assert.equal(firstUnused(TAB_COLORS, []), 'blue');
+  assert.equal(firstUnused(TAB_COLORS, ['blue', 'magenta']), 'green');
+  assert.equal(firstUnused(TAB_COLORS, [...TAB_COLORS]), 'blue');
 });
 
 test('says how long ago a commit was', () => {

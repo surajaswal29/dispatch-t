@@ -31,7 +31,7 @@ import { ConversationView } from './conversation.ts';
 import { pendingTool, TranscriptEvent } from './conversation-model.ts';
 import { EditorPanel } from './editor.ts';
 import { FileTree } from './file-tree.ts';
-import { parseLayout, quotePaths, resolvePathCandidates } from './format.ts';
+import { parseLayout, quotePaths, resolvePathCandidates, TAB_COLORS } from './format.ts';
 import { MenuEntry, showMenu } from './menus.ts';
 import { Palette, PaletteItem } from './palette.ts';
 import { TermPane } from './pane.ts';
@@ -101,7 +101,44 @@ async function main(): Promise<void> {
     onCloseTab: (panes, close) => {
       if (confirmClose(panes, 'Claude is still working in this tab. Click × again to close it.')) close();
     },
+    onTabMenu: showTabMenu,
   });
+
+  /**
+   * An in-page popover rather than the native menu, because native menu items did not draw the
+   * swatch images (macOS 27, Tauri 2.13). Popover light dismiss closes it on Escape or outside click;
+   * focus moves into it because the terminal would otherwise swallow Escape.
+   */
+  function showTabMenu(index: number, current: string, x: number, y: number): void {
+    const menu = byId('tab-menu');
+    const swatches = document.createElement('div');
+    swatches.className = 'tab-swatches';
+    for (const color of TAB_COLORS) {
+      const swatch = document.createElement('button');
+      swatch.className = `tab-swatch color-${color}`;
+      swatch.title = color;
+      swatch.setAttribute('aria-label', color);
+      swatch.setAttribute('aria-pressed', String(color === current));
+      swatch.onclick = () => {
+        workspace.setTabColor(index, color);
+        menu.hidePopover();
+      };
+      swatches.append(swatch);
+    }
+    const rename = document.createElement('button');
+    rename.className = 'tab-menu-item';
+    rename.textContent = 'Rename tab…';
+    rename.onclick = () => {
+      menu.hidePopover();
+      workspace.selectTab(index);
+      renameTab();
+    };
+    menu.replaceChildren(swatches, rename);
+    menu.showPopover();
+    menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+    menu.style.top = `${y}px`;
+    menu.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  }
 
   async function openPath(pane: TermPane, path: string, line: number | null): Promise<void> {
     const candidates = resolvePathCandidates(path, pane.cwd, pane.git?.root ?? null, home);
@@ -686,7 +723,7 @@ async function main(): Promise<void> {
   });
 
   const layout = parseLayout(storage.get<unknown>('layout', []));
-  for (const tab of layout.length ? layout : [{ panes: [] }]) workspace.newTab(tab.panes, tab.name);
+  for (const tab of layout.length ? layout : [{ panes: [] }]) workspace.newTab(tab.panes, tab.name, tab.color, tab.icon);
   workspace.selectTab(0);
   showApp();
 

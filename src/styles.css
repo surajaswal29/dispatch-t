@@ -559,10 +559,9 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   display: flex;
   align-items: center;
   flex: none;
-  max-width: 220px;
+  max-width: 320px;
   padding: 0 4px 0 0;
-  border-radius: 6px 6px 0 0;
-  border-top: 2px solid transparent;
+  border-top: 2px solid color-mix(in srgb, var(--tab-color, transparent) 40%, transparent);
   color: var(--text-dim);
   white-space: nowrap;
 }
@@ -573,6 +572,7 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
 }
 
 .tab.active {
+  border-top-color: var(--tab-color, transparent);
   background: var(--bg);
   color: var(--text);
 }
@@ -585,9 +585,36 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   padding: 6px 4px 6px 12px;
 }
 
+.tab-icon {
+  flex: none;
+  color: var(--tab-color, var(--text-dim));
+  font-size: 13px;
+  opacity: 0.65;
+}
+
+.tab.active .tab-icon,
+.tab:hover .tab-icon {
+  opacity: 1;
+}
+
 .tab-label {
+  flex: none;
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.tab-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.tab-branch:empty {
+  display: none;
 }
 
 .tab-close {
@@ -629,25 +656,71 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
 }
 
 .color-green {
-  border-top-color: var(--green);
+  --tab-color: var(--green);
 }
 .color-red {
-  border-top-color: var(--red);
+  --tab-color: var(--red);
 }
 .color-magenta {
-  border-top-color: var(--magenta);
+  --tab-color: var(--magenta);
 }
 .color-blue {
-  border-top-color: var(--blue);
+  --tab-color: var(--blue);
 }
 .color-yellow {
-  border-top-color: var(--yellow);
+  --tab-color: var(--yellow);
 }
 .color-cyan {
-  border-top-color: var(--cyan);
+  --tab-color: var(--cyan);
 }
 .color-orange {
-  border-top-color: var(--orange);
+  --tab-color: var(--orange);
+}
+
+#tab-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+.tab-swatches {
+  display: flex;
+  gap: 8px;
+  padding: 4px 4px 10px;
+  border-bottom: 1px solid var(--bg-hover);
+}
+
+.tab-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--tab-color);
+}
+
+.tab-swatch:hover {
+  transform: scale(1.15);
+}
+
+.tab-swatch[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--bg-raised), 0 0 0 4px var(--tab-color);
+}
+
+.tab-menu-item {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 4px 6px;
+  border-radius: 3px;
+}
+
+.tab-menu-item:hover {
+  background: var(--bg-hover);
 }
 
 .tab-dot {
@@ -684,10 +757,14 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   display: flex;
 }
 
+/* The frame takes the tab's colour so each tab's workspace is easy to tell apart. */
 .tab-panes {
   flex: 1;
   display: flex;
   min-width: 0;
+  margin: 6px;
+  border: 1px solid color-mix(in srgb, var(--tab-color, var(--border)) 55%, transparent);
+  background: var(--bg);
 }
 
 .pane {

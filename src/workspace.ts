@@ -1,7 +1,7 @@
 import Split from 'split.js';
 
 import { Config } from './config.ts';
-import { colorFor, PaneLayout, TabLayout } from './format.ts';
+import { firstUnused, PaneLayout, TAB_COLORS, TAB_ICONS, TabLayout } from './format.ts';
 import { PaneEvents, TermPane } from './pane.ts';
 
 const PANE_GUTTER_PX = 5;
@@ -13,12 +13,18 @@ interface Tab {
   split: Split.Instance | null;
   /** Set by the user; null shows the first pane's folder. */
   name: string | null;
+  /** One of `TAB_COLORS`; picked when the tab opens, changed from the tab's right-click menu. */
+  color: string;
+  /** One of `TAB_ICONS`, so tabs stay apart even when colours repeat. */
+  icon: string;
 }
 
 export interface WorkspaceEvents extends Pick<PaneEvents, 'onCwd' | 'onOpenPath' | 'onOutput'> {
   onActiveChange(): void;
   /** The × on a tab; main decides whether to confirm first, then calls `close`. */
   onCloseTab(panes: TermPane[], close: () => void): void;
+  /** Right-click on a tab at viewport point `x`, `y`; main shows the colour menu. */
+  onTabMenu(index: number, color: string, x: number, y: number): void;
 }
 
 /** Tabs of side-by-side panes, plus which pane has focus. */
@@ -47,9 +53,16 @@ export class Workspace {
   }
 
   /** Opens a tab with one pane per saved pane; with none, one pane in the focused pane's folder. */
-  newTab(panes: PaneLayout[] = [], name: string | null = null): void {
-    const tab: Tab = { el: document.createElement('div'), panes: [], split: null, name };
-    tab.el.className = 'tab-panes';
+  newTab(panes: PaneLayout[] = [], name: string | null = null, color?: string, icon?: string): void {
+    const tab: Tab = {
+      el: document.createElement('div'),
+      panes: [],
+      split: null,
+      name,
+      color: color ?? firstUnused(TAB_COLORS, this.tabs.map((t) => t.color)),
+      icon: icon ?? firstUnused(TAB_ICONS, this.tabs.map((t) => t.icon)),
+    };
+    tab.el.className = `tab-panes color-${tab.color}`;
     this.stage.append(tab.el);
     this.tabs.push(tab);
     for (const pane of panes.length ? panes : [this.besideActive()]) this.addPane(tab, pane);
@@ -63,6 +76,8 @@ export class Workspace {
   get layout(): TabLayout[] {
     return this.tabs.map((tab) => ({
       ...(tab.name ? { name: tab.name } : {}),
+      color: tab.color,
+      icon: tab.icon,
       panes: tab.panes.map(({ cwd, sessionId, port }) => ({
         cwd,
         ...(sessionId ? { session: sessionId } : {}),
@@ -80,6 +95,14 @@ export class Workspace {
     if (!this.activeTab) return;
     this.activeTab.name = name.trim() || null;
     this.renderedTabs = '';
+    this.renderTabs();
+  }
+
+  setTabColor(index: number, color: string): void {
+    const tab = this.tabs[index];
+    if (!tab) return;
+    tab.color = color;
+    tab.el.className = `tab-panes color-${color}`;
     this.renderTabs();
   }
 
@@ -147,8 +170,10 @@ export class Workspace {
       const folder = tab.panes[0].git?.root ?? tab.panes[0].cwd;
       return {
         state: states.find((s) => s === 'needs_you') ?? states.find((s) => s === 'working') ?? '',
-        color: colorFor(folder),
+        color: tab.color,
+        icon: tab.icon,
         label: `${tab.name ?? tab.panes[0].label}${tab.panes.length > 1 ? ` +${tab.panes.length - 1}` : ''}`,
+        branch: tab.panes[0].git?.branch ?? '',
         folder,
         active: tab === this.activeTab,
       };
@@ -162,12 +187,17 @@ export class Workspace {
       const item = document.createElement('div');
       item.className = `tab color-${info.color}`;
       item.classList.toggle('active', info.active);
-      item.title = `${info.folder}\nCmd+${index + 1} · double-click to rename`;
+      item.title = `${info.folder}${info.branch ? ` (${info.branch})` : ''}\nCmd+${index + 1} · double-click to rename`;
       item.onauxclick = (event) => event.button === 1 && this.requestCloseTab(tab);
+      item.oncontextmenu = (event) => {
+        event.preventDefault();
+        this.events.onTabMenu(index, tab.color, event.clientX, event.clientY);
+      };
       const select = document.createElement('button');
       select.className = 'tab-select';
-      select.innerHTML = `<span class="tab-dot state-${info.state}"></span><span class="tab-label"></span>`;
+      select.innerHTML = `<span class="tab-dot state-${info.state}"></span><i class="bi bi-${info.icon} tab-icon" aria-hidden="true"></i><span class="tab-label"></span><span class="tab-branch"></span>`;
       select.querySelector('.tab-label')!.textContent = info.label;
+      select.querySelector('.tab-branch')!.textContent = info.branch === info.label ? '' : info.branch;
       select.onclick = () => this.selectTab(index);
       select.ondblclick = () => this.startRename(tab, select);
       const close = document.createElement('button');

@@ -69,6 +69,8 @@ export interface PaneLayout {
 /** One saved tab: an optional name the user gave it, and its panes. */
 export interface TabLayout {
   name?: string;
+  color?: string;
+  icon?: string;
   panes: PaneLayout[];
 }
 
@@ -94,8 +96,13 @@ export function parseLayout(raw: unknown): TabLayout[] {
     Array.isArray(entries) ? entries.map(toPane).filter((p): p is PaneLayout => p !== null) : [];
   const toTab = (entry: unknown): TabLayout => {
     if (Array.isArray(entry)) return { panes: toPanes(entry) };
-    const { name, panes } = (entry ?? {}) as Partial<TabLayout>;
-    return { ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}), panes: toPanes(panes) };
+    const { name, color, icon, panes } = (entry ?? {}) as Partial<TabLayout>;
+    return {
+      ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}),
+      ...(color && TAB_COLORS.includes(color) ? { color } : {}),
+      ...(icon && TAB_ICONS.includes(icon) ? { icon } : {}),
+      panes: toPanes(panes),
+    };
   };
   return raw.map(toTab).filter((tab) => tab.panes.length > 0);
 }
@@ -203,11 +210,15 @@ export function levelClass(percent: number | undefined, warn: number, danger: nu
   return percent >= warn ? 'warn' : '';
 }
 
-const WORKTREE_COLORS = ['green', 'red', 'magenta', 'blue', 'yellow', 'cyan', 'orange'];
+export const TAB_COLORS = ['blue', 'green', 'magenta', 'orange', 'cyan', 'yellow', 'red'];
 
-/** Stable colour per repo folder, so each worktree keeps its colour across tabs and restarts. */
-export function colorFor(key: string): string {
-  let hash = 0;
-  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return WORKTREE_COLORS[hash % WORKTREE_COLORS.length];
+/** Bootstrap Icons names (without `bi-`). */
+export const TAB_ICONS = [
+  'terminal', 'rocket-takeoff', 'lightning-charge', 'cpu', 'database', 'globe2', 'box-seam', 'cloud', 'bug', 'gear',
+  'tree', 'flag', 'star', 'gem', 'puzzle', 'palette', 'braces', 'hexagon', 'diamond', 'feather', 'compass', 'fire',
+];
+
+/** The first option no open tab uses; once all are taken, they repeat in order. */
+export function firstUnused(options: string[], used: string[]): string {
+  return options.find((option) => !used.includes(option)) ?? options[used.length % options.length];
 }
