@@ -114,8 +114,8 @@ fn assistant_events(entry: &Value, at: String) -> Vec<Event> {
     events
 }
 
-/// The one input field that says what a tool call does, cut to its first line.
-fn tool_summary(name: &str, input: &Value) -> String {
+/// The one input field that says what a tool call does: the command for Bash, the path for file tools.
+pub fn tool_detail<'a>(name: &str, input: &'a Value) -> &'a str {
     let key = match name {
         "Bash" => "command",
         "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => "file_path",
@@ -128,7 +128,12 @@ fn tool_summary(name: &str, input: &Value) -> String {
     let value = input[key].as_str().or_else(|| {
         input.as_object().and_then(|fields| fields.values().find_map(Value::as_str))
     });
-    let first_line = value.unwrap_or_default().lines().next().unwrap_or_default();
+    value.unwrap_or_default()
+}
+
+/// `tool_detail` cut to its first line, for the conversation's tool rows.
+fn tool_summary(name: &str, input: &Value) -> String {
+    let first_line = tool_detail(name, input).lines().next().unwrap_or_default();
     first_line.chars().take(SUMMARY_MAX_CHARS).collect()
 }
 

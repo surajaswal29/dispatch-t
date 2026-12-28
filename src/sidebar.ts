@@ -19,6 +19,26 @@ export function renderSessions(el: HTMLElement, panes: TermPane[], active: TermP
   return sessions.length;
 }
 
+/**
+ * Permission prompts waiting in any tab. Approve and Reject appear only once the tool is known,
+ * so nothing is approved blind; Open jumps to the pane for the prompt's other choices.
+ */
+export function renderApprovals(el: HTMLElement, waiting: { pane: TermPane; tool: { name: string; summary: string } }[]): void {
+  const cards = waiting.map(({ pane, tool }) => {
+    const where = [pane.label, pane.git?.branch].filter(Boolean).join(' · ');
+    const answers = tool.name
+      ? '<button type="button" class="primary" data-approval="approve">Approve</button><button type="button" data-approval="reject">Reject</button>'
+      : '';
+    return `<div class="approval" data-pane-id="${pane.id}">
+      <div class="approval-head"><b>${escapeHtml(tool.name || 'Permission needed')}</b><span>${escapeHtml(where)}</span></div>
+      ${tool.summary ? `<pre class="approval-detail">${escapeHtml(tool.summary)}</pre>` : ''}
+      <div class="permission-actions">${answers}<button type="button" data-approval="open">Open</button></div>
+    </div>`;
+  });
+  el.hidden = cards.length === 0;
+  setHtml(el, cards.length ? `<h2>Needs approval ${cards.length}</h2>${cards.join('')}` : '');
+}
+
 /** Changed files of the focused pane's repo; rows carry `data-index` into `git.files`. */
 export function renderChanges(el: HTMLElement, git: GitInfo | null): void {
   const rows = (git?.files ?? []).map(

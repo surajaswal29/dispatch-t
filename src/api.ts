@@ -56,6 +56,8 @@ export interface ClaudePane {
   state_at: number | null;
   /** `permission` while Claude waits for a tool approval. */
   reason: string | null;
+  /** The tool that approval is for, from the PermissionRequest hook; the full command, not one line. */
+  permission: { name: string; summary: string } | null;
 }
 
 export const ptySpawn = (

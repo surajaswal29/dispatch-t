@@ -7,6 +7,7 @@
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" idle" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" working" }] }],
     "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" working" }] }],
+    "PermissionRequest": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" permission" }] }],
     "Notification": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" needs_you" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" done" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" end" }] }]

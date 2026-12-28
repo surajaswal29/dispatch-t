@@ -6,8 +6,11 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use crate::transcript::tool_detail;
+
 const MAX_TEXT_BYTES: u64 = 5 * 1024 * 1024;
 const HIDDEN_ENTRIES: [&str; 2] = [".git", ".DS_Store"];
+const PERMISSION_MAX_CHARS: usize = 2000;
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default())
@@ -19,7 +22,7 @@ pub fn state_dir() -> PathBuf {
 }
 
 pub fn remove_pane_state(id: u32) {
-    for ext in ["status.json", "state"] {
+    for ext in ["status.json", "state", "permission.json"] {
         let _ = fs::remove_file(state_dir().join(format!("{id}.{ext}")));
     }
 }
@@ -100,6 +103,27 @@ pub struct ClaudePane {
     state_at: Option<u64>,
     /// Why Claude needs the user; `permission` for a tool approval prompt.
     reason: Option<String>,
+    /// The tool the last `PermissionRequest` hook asked about; the hook removes it once Claude moves on.
+    permission: Option<PendingTool>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct PendingTool {
+    name: String,
+    summary: String,
+}
+
+/// The whole field is kept, not only its first line, so nothing a multi-line command does is
+/// hidden from the person approving it.
+fn parse_permission(text: &str) -> Option<PendingTool> {
+    let input: Value = serde_json::from_str(text).ok()?;
+    let name = input["tool_name"].as_str()?.to_string();
+    let detail = tool_detail(&name, &input["tool_input"]);
+    let mut summary: String = detail.chars().take(PERMISSION_MAX_CHARS).collect();
+    if detail.chars().count() > PERMISSION_MAX_CHARS {
+        summary.push('…');
+    }
+    Some(PendingTool { name, summary })
 }
 
 /// Claude info per pane id, from the files the status line script and hooks write.
@@ -115,6 +139,7 @@ pub fn claude_panes() -> HashMap<u32, ClaudePane> {
         let pane = panes.entry(id).or_default();
         match ext {
             "status.json" => pane.status = serde_json::from_str(&text).ok(),
+            "permission.json" => pane.permission = parse_permission(&text),
             "state" => {
                 let mut parts = text.split_whitespace();
                 pane.state = parts.next().map(str::to_string);
@@ -134,4 +159,24 @@ pub fn copy_text(text: String) -> Result<(), String> {
     child.stdin.take().ok_or("no stdin")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
     child.wait().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn permission_request_keeps_the_whole_command_and_caps_it() {
+        let input = json!({"tool_name":"Bash","tool_input":{"command":"echo ok\nrm -rf ~","description":"d"}});
+        let pending = parse_permission(&input.to_string()).unwrap();
+        assert_eq!((pending.name.as_str(), pending.summary.as_str()), ("Bash", "echo ok\nrm -rf ~"));
+
+        let long = json!({"tool_name":"Bash","tool_input":{"command":"x".repeat(PERMISSION_MAX_CHARS + 5)}});
+        let summary = parse_permission(&long.to_string()).unwrap().summary;
+        assert_eq!(summary.chars().count(), PERMISSION_MAX_CHARS + 1);
+        assert!(summary.ends_with('…'));
+
+        assert!(parse_permission("not json").is_none());
+    }
 }

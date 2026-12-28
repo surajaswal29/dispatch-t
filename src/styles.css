@@ -79,6 +79,52 @@ button {
   flex: 1;
 }
 
+.approvals-section {
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
+}
+
+.approvals-section h2 {
+  color: var(--orange);
+}
+
+.approval {
+  margin: 0 10px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--orange);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.approval-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.approval-head span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+}
+
+/* The whole command, wrapped and scrollable: an approval must not hide part of what it runs. */
+.approval-detail {
+  max-height: 140px;
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  overflow: auto;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  font: 11px/1.45 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
 .side-section h2 {
   margin: 0;
   padding: 10px 12px 6px;

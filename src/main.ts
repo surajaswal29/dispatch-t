@@ -36,7 +36,7 @@ import { MenuEntry, showMenu } from './menus.ts';
 import { Palette, PaletteItem } from './palette.ts';
 import { TermPane } from './pane.ts';
 import { bindSettings } from './settings.ts';
-import { renderChanges, renderSessions } from './sidebar.ts';
+import { renderApprovals, renderChanges, renderSessions } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
 import { Workspace } from './workspace.ts';
 
@@ -373,27 +373,29 @@ async function main(): Promise<void> {
     }
     const state = pane.claude?.state ?? null;
     chat.view.setLive(state ? `● ${STATE_LABELS[state]}` : chat.path ? 'Session ended' : '', state ?? 'ended');
-    chat.view.setPermission(pendingPermission(pane, chat));
+    chat.view.setPermission(pendingPermission(pane));
   }
 
   /**
    * Shown only while Claude's own permission prompt is up and nothing was typed in the terminal
    * since it appeared; otherwise Enter or Esc could land on something else (Esc interrupts Claude).
+   * The tool comes from the PermissionRequest hook, or from the transcript when the conversation is open.
    */
-  function pendingPermission(pane: TermPane, chat: Chat): { name: string; summary: string } | null {
+  function pendingPermission(pane: TermPane): { name: string; summary: string } | null {
     const claude = pane.claude;
     if (claude?.state !== 'needs_you' || claude.reason !== 'permission' || !claude.state_at) return null;
     if (pane.lastInputAt >= claude.state_at) return null;
-    return pendingTool(chat.events) ?? { name: '', summary: '' };
+    const chat = chats.get(pane);
+    return claude.permission ?? (chat && pendingTool(chat.events)) ?? { name: '', summary: '' };
   }
 
   /** Sends the keys a user presses in Claude's prompt: Enter takes the highlighted "Yes", Esc says no. */
   function answerPermission(pane: TermPane, approve: boolean): void {
-    const chat = chats.get(pane);
-    if (!chat || !pendingPermission(pane, chat)) return showToast('Claude is no longer waiting for this.');
+    if (!pendingPermission(pane)) return showToast('Claude is no longer waiting for this.');
     pane.write(approve ? '\r' : '\x1b');
     pane.lastInputAt = Date.now() / 1000;
-    chat.view.setPermission(null);
+    chats.get(pane)?.view.setPermission(null);
+    render();
   }
 
   function sendFromChat(pane: TermPane, text: string): void {
@@ -422,6 +424,11 @@ async function main(): Promise<void> {
 
   let treeSignature = '';
   function renderSidebar(): void {
+    const waiting = workspace.panes.flatMap((pane) => {
+      const tool = pendingPermission(pane);
+      return tool ? [{ pane, tool }] : [];
+    });
+    renderApprovals(byId('approvals'), waiting);
     const sessionCount = renderSessions(byId('sessions'), workspace.panes, workspace.activePane);
     byId('sessions-empty').hidden = sessionCount > 0;
     const active = workspace.activePane;
@@ -439,6 +446,15 @@ async function main(): Promise<void> {
   }
 
   // @step - 5 clicks and context menus
+  byId('approvals').addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    const action = target.closest<HTMLElement>('[data-approval]')?.dataset.approval;
+    const id = Number(target.closest<HTMLElement>('[data-pane-id]')?.dataset.paneId);
+    const pane = workspace.panes.find((p) => p.id === id);
+    if (!pane || !action) return;
+    if (action === 'open') return workspace.focusPane(pane);
+    answerPermission(pane, action === 'approve');
+  });
   byId('sessions').addEventListener('click', (event) => {
     const id = Number((event.target as HTMLElement).closest<HTMLElement>('[data-pane-id]')?.dataset.paneId);
     const pane = workspace.panes.find((p) => p.id === id);
