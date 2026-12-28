@@ -1,0 +1,3 @@
+# Per-developer files, not shared
+settings.local.json
+code-comment-config.local.json
