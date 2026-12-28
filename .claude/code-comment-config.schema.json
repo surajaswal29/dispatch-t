@@ -1,0 +1,274 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "code-comment-config",
+  "description": "Configuration for .claude/hooks/code-comment/, the PostToolUse hook that checks code comments on Edit|Write|MultiEdit. This checked-in file carries the defaults themselves, so a project's settings are readable in one validated place instead of half here and half in the script. Four layers apply in order, each overriding the last: the script's FALLBACK, this file, an optional gitignored code-comment-config.local.json beside it, then CLI flags. FALLBACK is a crash-guard, not a set of defaults — it covers only the keys the hook cannot run without (max, tabWidth, ext, ignore, rules), so deleting a key here does not restore the 'default' shown on it; every key below should stay present. The local file is for personal taste — point it at this same schema, and name only the keys you want to change, since 'rules' merges key by key rather than replacing the object. The hook parses each file inside an empty catch block, so a malformed one is swallowed silently and its layer is skipped with no warning — this schema exists to catch that in the editor first.",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^//": {
+      "type": "string",
+      "description": "Free-text note. JSON has no comment syntax, so keys starting with // carry rationale the schema cannot express. The hook ignores unknown keys."
+    }
+  },
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Pointer to this schema. Editor tooling only; the hook ignores it."
+    },
+    "max": {
+      "type": "number",
+      "default": 80,
+      "minimum": 20,
+      "description": "Maximum columns before the 'width' rule fires. Set this to the print width of whatever formatter runs on the same files, or the two will disagree. A value below 20 is discarded and silently reset to 80."
+    },
+    "measure": {
+      "enum": [
+        "line",
+        "comment"
+      ],
+      "default": "line",
+      "description": "What 'max' is measured against. 'line' counts the whole line including indentation and any code preceding the comment — use this to match a formatter's print width, since that is what a formatter measures. 'comment' counts only the comment's own text, ignoring indentation."
+    },
+    "scope": {
+      "enum": [
+        "changed",
+        "file"
+      ],
+      "default": "changed",
+      "description": "Which lines are checked. 'changed' checks only the lines the current edit touched. 'file' checks the whole file on every edit, which surfaces pre-existing findings in untouched code during unrelated work. Note a Write tool call always covers the whole file, since all of it is new."
+    },
+    "fix": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, the per-edit hook repairs what it can and writes the file back — its only disk write. Fixing is chosen by RULE, never by severity: an 'error' from an unfixable rule is still only reported, and a 'warn' from 'width' is still rewrapped. Only two rules are fixable: 'width' (rewraps) and 'empty' (deletes the comment, or leaves a blank line where it separated two paragraphs). Every other rule reports a judgement that has to be written by hand. 'commented-code' and 'tsdoc-params' are excluded on purpose — both would delete source on a false positive. sweep.cjs never writes files whatever this is set to."
+    },
+    "block": {
+      "type": "boolean",
+      "default": true,
+      "description": "When false, neither hook ever exits 2, so an 'error' can no longer stop an edit or a turn — every finding is reported on the user-facing notice instead, including ones that would otherwise have gone to Claude as a blocking message. Use it when the enabled rules report taste rather than defects, or when a rule fires on something nobody can act on. Severity still decides what counts as an error; this only decides whether an error is allowed to block."
+    },
+    "tabWidth": {
+      "type": "number",
+      "default": 2,
+      "minimum": 1,
+      "description": "Columns one tab character counts as when measuring width. A value below 1 is discarded and silently reset to 2."
+    },
+    "docMaxLines": {
+      "type": "number",
+      "default": 12,
+      "minimum": 1,
+      "description": "Used only by the 'doc-bloat' rule: the floor, in lines of actual content, below which a doc block is never reported however short the code beneath it. Blank ' *' spacers and the opening and closing lines do not count, so reflowing a block cannot change whether it fires. A value below 1 is discarded and reset to 12."
+    },
+    "docRatio": {
+      "type": "number",
+      "default": 0.6,
+      "exclusiveMinimum": 0,
+      "description": "Used only by the 'doc-bloat' rule: doc content lines divided by the lines of the body the block introduces, above which the block counts as outweighing its code. 0.6 reports a 13-line doc on a 20-line function but spares a 31-line doc on a 113-line hook. Raise it to report less. Both this and 'docMaxLines' must be exceeded before anything is reported. A value at or below 0 is discarded and reset to 0.6."
+    },
+    "ext": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^\\."
+      },
+      "default": [
+        ".js",
+        ".jsx",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".tsx",
+        ".mts",
+        ".cts"
+      ],
+      "description": "File extensions the hook inspects; any other file is skipped entirely. Comment-finding is JavaScript/TypeScript-aware — it understands string literals and regex literals so a URL or a regex is not mistaken for a comment — so adding an unrelated language here produces nonsense findings."
+    },
+    "skipTests": {
+      "type": "boolean",
+      "default": true,
+      "description": "Exempt test files from the body-prose rule, whose convention does not fit a spec body. Every other rule, including width, still runs on them. Matched against testPaths. Set false to apply body-prose to tests as well."
+    },
+    "testPaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "\\.(test|spec)\\.[cm]?[jt]sx?$",
+        "(^|/)__tests__/",
+        "(^|/)tests?/"
+      ],
+      "description": "Regexes deciding what skipTests treats as a test, matched case-insensitively against the path relative to the project root."
+    },
+    "ignore": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Case-insensitive regex sources; a comment line matching any of them is never flagged for width. WARNING: setting this REPLACES the built-in list (URLs, eslint/biome/ts-ignore directives, prettier-ignore, triple-slash references, sourceMappingURL, @license). To add patterns while keeping those, use extraIgnore."
+    },
+    "extraIgnore": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Case-insensitive regex sources appended to the built-in ignore list, for comments that cannot be wrapped without breaking. Prefer this over 'ignore'."
+    },
+    "markers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "@step\\s*-?\\s*\\d+",
+        "@case\\s*-?\\s*\\d+"
+      ],
+      "description": "Case-insensitive regex sources identifying navigation markers permitted inside a function body. A comment matching one is exempt from 'body-prose', and is what 'marker-orphan' requires a doc block for."
+    },
+    "maxReported": {
+      "type": "number",
+      "default": 25,
+      "minimum": 1,
+      "description": "Cap on findings listed in one report. Beyond this the notice is truncated so a large edit does not flood the response."
+    },
+    "bell": {
+      "type": "boolean",
+      "default": true,
+      "description": "Emit a terminal bell (\\u0007) alongside the notice when findings are reported."
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Severity per rule: 'error' blocks the edit and feeds the finding back for fixing, 'warn' reports without blocking, 'off' disables. IMPORTANT: this object MERGES key by key rather than replacing, across all layers. A rule omitted here falls back to the script's FALLBACK severity — the one listed below on each rule — and the local file can name a single rule without restating the rest.",
+      "properties": {
+        "width": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "error",
+          "description": "Default 'error'. A line or comment exceeds 'max' columns. The fix wraps JSDoc onto new ' * ' lines, splits // comments across consecutive lines at the same indent, and moves trailing comments above the code they describe."
+        },
+        "empty": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "error",
+          "description": "Default 'error'. A comment with no content. The fix is to delete it."
+        },
+        "commented-code": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "error",
+          "description": "Default 'error'. Commented-out code. The fix is to delete it, or restore it as code that runs."
+        },
+        "tsdoc-params": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "error",
+          "description": "Default 'error'. @param tags that do not match the function signature. The fix is to rename them to match, or drop the stale ones."
+        },
+        "todo-owner": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. A TODO/FIXME/HACK/XXX with no owner. Enabling it requires the form TODO(name) or a ticket id such as ABC-123."
+        },
+        "incident-history": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. Comment lines written as incident history: dates, discovery narration, 'confirmed live'. Keep only the durable decision."
+        },
+        "pinned-version": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. Comment lines that pin a model id, library version or 'verified against' stamp, which go stale."
+        },
+        "shouting": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. Comment lines using '!!', emoji or ALL-CAPS phrases for emphasis."
+        },
+        "vague-todo": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. A TODO/FIXME/HACK/XXX with fewer than four words of description."
+        },
+        "restates-code": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. A comment that restates what the code plainly says. The fix is to say why the line exists instead, or delete it and let the code speak."
+        },
+        "body-prose": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. A prose comment inside a function body. The fix is to move the explanation into one doc block above the function, leaving only navigation markers (see 'markers') in the body."
+        },
+        "marker-orphan": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. A navigation marker in a body with no doc block above the function for it to point back to. The fix is to add that doc block."
+        },
+        "doc-bloat": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. A doc block long enough to be worth shortening: it must BOTH exceed 'docMaxLines' lines of content and outweigh the body it introduces by more than 'docRatio'. Two conditions because either alone misfires — a bare line cap punishes a long doc that earns its length on a large function, and a bare ratio punishes a two-line comment on a two-line function. Only '/**' blocks are judged; a run of '//' lines belongs to 'body-prose', and a block with no body beneath it is skipped rather than weighed against a guessed denominator. There is no auto-fix: the fix is to cut narration and keep the reasons the code cannot state itself."
+        },
+        "missing-doc": {
+          "enum": [
+            "error",
+            "warn",
+            "off"
+          ],
+          "default": "off",
+          "description": "Default 'off'. An exported function with no doc block above it. Deliberately narrow: it judges a single line, so it skips type/interface/enum, bodiless overloads, re-exports, and expression-bodied arrows rather than risk a false positive. This is the only rule that fires on code carrying no comment at all."
+        }
+      }
+    }
+  }
+}
