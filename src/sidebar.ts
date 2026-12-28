@@ -1,6 +1,6 @@
 import { GitInfo } from './api.ts';
 import { escapeHtml, STATE_LABELS } from './bar.ts';
-import { accountLimit, levelClass, timeUntil } from './format.ts';
+import { accountLimit, formatCost, levelClass, timeUntil } from './format.ts';
 import { TermPane } from './pane.ts';
 import { setHtml } from './ui.ts';
 
@@ -11,11 +11,13 @@ export function renderSessions(el: HTMLElement, panes: TermPane[], active: TermP
   const sessions = panes.filter((p) => p.claude?.status || p.claude?.state);
   const rows = sessions.map((pane) => {
     const state = pane.claude?.state ?? 'idle';
-    const ctx = pane.claude?.status?.context_window?.used_percentage;
-    return `<button class="session ${pane === active ? 'active' : ''}" data-pane-id="${pane.id}">
+    const status = pane.claude?.status;
+    const ctx = status?.context_window?.used_percentage;
+    const meta = [ctx === undefined ? '' : `ctx ${ctx}%`, formatCost(status?.cost?.total_cost_usd), pane.git?.branch];
+    return `<button class="session ${pane === active ? 'active' : ''}" data-pane-id="${pane.id}" title="${escapeHtml(status?.session_name ?? '')}">
       <span class="tab-dot state-${state}"></span>
-      <span class="session-name">${escapeHtml(pane.label)}<small>${escapeHtml(pane.claude?.status?.session_name ?? '')}</small></span>
-      <span class="session-meta">${STATE_LABELS[state]}${ctx === undefined ? '' : ` · ${ctx}%`}</span>
+      <span class="session-name">${escapeHtml(pane.label)}<small>${escapeHtml(meta.filter(Boolean).join(' · '))}</small></span>
+      <span class="session-state state-${state}">${STATE_LABELS[state]}</span>
     </button>`;
   });
   setHtml(el, rows.join(''));

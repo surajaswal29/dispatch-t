@@ -181,9 +181,24 @@ button {
   text-overflow: ellipsis;
 }
 
-.session-meta {
+/* The state colour tints its own pill through currentColor. */
+.session-state {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
   color: var(--text-dim);
   font-size: 11px;
+}
+.session-state.state-working {
+  color: var(--accent);
+}
+.session-state.state-needs_you {
+  color: var(--orange);
+  font-weight: 600;
+}
+.session-state.state-done {
+  color: var(--green);
 }
 
 .change {
