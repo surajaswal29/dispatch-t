@@ -15,7 +15,7 @@ interface Tab {
   name: string | null;
 }
 
-export interface WorkspaceEvents extends Pick<PaneEvents, 'onCwd' | 'onOpenPath'> {
+export interface WorkspaceEvents extends Pick<PaneEvents, 'onCwd' | 'onOpenPath' | 'onOutput'> {
   onActiveChange(): void;
   /** The × on a tab; main decides whether to confirm first, then calls `close`. */
   onCloseTab(panes: TermPane[], close: () => void): void;
@@ -225,6 +225,7 @@ export class Workspace {
       onExit: (p) => this.closePane(p),
       onCwd: this.events.onCwd,
       onOpenPath: this.events.onOpenPath,
+      onOutput: this.events.onOutput,
     });
     pane.port = port ?? null;
     if (session) {

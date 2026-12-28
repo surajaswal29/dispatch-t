@@ -7,7 +7,11 @@ HISTFILE=$ZDOTDIR/.zsh_history
 unset DISPATCH_ZDOTDIR
 
 # OSC 7 tells Dispatch the current folder after every command (drives the file tree and git info).
+# OSC 633;D;<exit code> (VS Code's "command finished" mark) comes first, so Dispatch can close the
+# command's block; it must read $? before anything else in precmd changes it.
 _dispatch_report_cwd() {
+  local exit=$?
+  printf '\e]633;D;%s\a' "$exit"
   local p=${PWD//\%/%25}
   printf '\e]7;file://%s%s\a' "$HOST" "${p// /%20}"
 }

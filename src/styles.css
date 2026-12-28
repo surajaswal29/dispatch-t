@@ -614,7 +614,81 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
    parent (with border-box sizing) made it fit one column and row too many and show a scrollbar. */
 .pane-term .xterm {
   height: 100%;
-  padding: 6px 0 0 8px;
+  padding: 12px 8px 8px 16px;
+}
+
+/* xterm.css paints the viewport black, and it covers the padding above as a black band. */
+.pane-term .xterm .xterm-viewport {
+  background-color: var(--bg);
+}
+
+/* Command blocks (src/blocks.ts): xterm decorations, so only the buttons take clicks. */
+.pane-term .block-bar,
+.pane-term .block-separator,
+.pane-term .block-head {
+  pointer-events: none;
+}
+
+.pane-term .block-bar::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -10px;
+  width: 2px;
+  background: var(--text-dim);
+}
+
+.pane-term .block-bar.ok::before {
+  background: var(--green);
+}
+
+.pane-term .block-bar.fail::before {
+  background: var(--red);
+}
+
+.pane-term .block-separator {
+  border-top: 1px solid var(--bg-hover);
+}
+
+/* xterm leaves `right` unset for anchor: 'right' at x 0, so the row would sit on the left. It also
+   sets `display` inline, so the flex layout lives on the inner div. */
+.pane-term .block-head {
+  right: 0;
+}
+
+.pane-term .block-head > div {
+  position: absolute;
+  inset: 0 4px 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pane-term .block-running {
+  color: var(--accent);
+}
+
+.pane-term .block-running::before {
+  content: '● ';
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.pane-term .block-head button {
+  padding: 0 6px;
+  border: 1px solid var(--bg-hover);
+  border-radius: 3px;
+  color: var(--text);
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.pane-term .block-head button:hover {
+  background: var(--bg-hover);
 }
 
 /* Pane info bar */

@@ -8,6 +8,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 
 import { ClaudePane, GitInfo, PrInfo, ptyKill, ptyResize, ptySpawn, ptyWrite } from './api.ts';
+import { CommandBlocks, parseCommandMark } from './blocks.ts';
 import { Config } from './config.ts';
 import { findPathLinks, parseOsc7, wheelReports } from './format.ts';
 import { TERMINAL_THEME } from './theme.ts';
@@ -22,6 +23,8 @@ export interface PaneEvents {
   onExit(pane: TermPane): void;
   onCwd(pane: TermPane): void;
   onOpenPath(pane: TermPane, path: string, line: number | null): void;
+  /** Copy or Open on a long command block. */
+  onOutput(text: string, action: 'copy' | 'open'): void;
 }
 
 /** One shell: an xterm view, its PTY, and what Dispatch knows about it (folder, git, PR, Claude). */
@@ -86,8 +89,14 @@ export class TermPane {
     this.term.loadAddon(new WebLinksAddon((event, uri) => event.metaKey && void openUrl(uri)));
     this.registerPathLinks();
     this.term.parser.registerOscHandler(7, (data) => this.handleCwdReport(data));
+    const blocks = new CommandBlocks(this.term, (text, action) => this.events.onOutput(text, action));
     this.term.parser.registerOscHandler(633, (data) => {
-      if (data === 'C') this.atPrompt = false;
+      const mark = parseCommandMark(data);
+      if (mark?.kind === 'start') {
+        this.atPrompt = false;
+        blocks.start();
+      }
+      if (mark?.kind === 'end') blocks.end(mark.exitCode);
       return true;
     });
     this.term.attachCustomKeyEventHandler((event) => this.handleKey(event));

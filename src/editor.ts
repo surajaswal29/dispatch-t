@@ -114,6 +114,16 @@ export class EditorPanel {
     return true;
   }
 
+  /** Shows text that is not a file (a command's output) read-only, so save is blocked. */
+  openText(title: string, text: string): void {
+    const model = this.replaceDocument(title, text, null, true);
+    const editor = this.ensureEditor();
+    this.showOnly(editor.getContainerDomNode());
+    editor.setModel(model);
+    editor.revealLine(1);
+    editor.focus();
+  }
+
   async openDiff(root: string, file: ChangedFile): Promise<void> {
     const path = `${root}/${file.path}`;
     const deleted = file.status === 'D';

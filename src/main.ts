@@ -92,6 +92,7 @@ async function main(): Promise<void> {
       void refreshGit();
     },
     onOpenPath: (pane, path, line) => void openPath(pane, path, line),
+    onOutput: (text, action) => (action === 'copy' ? copy(text) : editor.openText('Command output', text)),
     onActiveChange: () => {
       renderSidebar();
       void appWindow.setTitle(`${workspace.activeTabName || 'Dispatch'} — Dispatch`);
