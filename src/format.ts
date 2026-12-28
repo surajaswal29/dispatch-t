@@ -1,3 +1,5 @@
+import type { ClaudeStatus } from './api.ts';
+
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
@@ -163,6 +165,36 @@ export function timeAgo(seconds: number, nowSeconds: number): string {
 export function cacheMinutesLeft(expiresAt: number | undefined, nowSeconds: number): number | null {
   if (!expiresAt || expiresAt <= nowSeconds) return null;
   return Math.ceil((expiresAt - nowSeconds) / 60);
+}
+
+type LimitWindow = 'five_hour' | 'seven_day';
+
+/**
+ * Rate limits are per account, so any pane's status line can report them; panes that ran
+ * longer ago report lower numbers, so the highest window that has not reset yet wins.
+ */
+export function accountLimit(
+  statuses: (ClaudeStatus | null | undefined)[],
+  window: LimitWindow,
+  nowSeconds: number,
+): { used_percentage: number; resets_at?: number } | null {
+  let best: { used_percentage: number; resets_at?: number } | null = null;
+  for (const status of statuses) {
+    const limit = status?.rate_limits?.[window];
+    if (limit?.used_percentage === undefined) continue;
+    if (limit.resets_at !== undefined && limit.resets_at <= nowSeconds) continue;
+    if (!best || limit.used_percentage > best.used_percentage) best = { ...limit, used_percentage: limit.used_percentage };
+  }
+  return best;
+}
+
+/** `3d 4h`, `2h 14m` or `15m` until `atSeconds`; empty once it has passed. */
+export function timeUntil(atSeconds: number | undefined, nowSeconds: number): string {
+  if (!atSeconds || atSeconds <= nowSeconds) return '';
+  const left = atSeconds - nowSeconds;
+  if (left >= 86400) return `${Math.floor(left / 86400)}d ${Math.floor((left % 86400) / 3600)}h`;
+  if (left >= 3600) return `${Math.floor(left / 3600)}h ${Math.floor((left % 3600) / 60)}m`;
+  return `${Math.ceil(left / 60)}m`;
 }
 
 export function levelClass(percent: number | undefined, warn: number, danger: number): string {

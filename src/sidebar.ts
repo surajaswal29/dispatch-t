@@ -1,7 +1,10 @@
 import { GitInfo } from './api.ts';
 import { escapeHtml, STATE_LABELS } from './bar.ts';
+import { accountLimit, levelClass, timeUntil } from './format.ts';
 import { TermPane } from './pane.ts';
 import { setHtml } from './ui.ts';
+
+const LIMIT_LABELS = { five_hour: '5h limit', seven_day: '7d limit' } as const;
 
 /** Claude sessions across all tabs; rows carry `data-pane-id` for the click handler in main. */
 export function renderSessions(el: HTMLElement, panes: TermPane[], active: TermPane | null): number {
@@ -56,3 +59,19 @@ export function lineCounts(added: number, removed: number): string {
   return `<span class="line-counts">${parts.filter(Boolean).join(' ')}</span>`;
 }
 
+/** The account-wide 5-hour and 7-day limits, shown once instead of in every pane's bar. */
+export function renderUsage(el: HTMLElement, panes: TermPane[], nowSeconds: number): void {
+  const statuses = panes.map((pane) => pane.claude?.status);
+  const rows = (['five_hour', 'seven_day'] as const).flatMap((window) => {
+    const limit = accountLimit(statuses, window, nowSeconds);
+    if (!limit) return [];
+    const used = Math.round(limit.used_percentage);
+    const reset = timeUntil(limit.resets_at, nowSeconds);
+    return `<div class="usage-row ${levelClass(used, 70, 90)}">
+      <span>${LIMIT_LABELS[window]}</span><span>${used}%${reset ? ` · resets in ${reset}` : ''}</span>
+      <span class="usage-bar"><span style="width: ${Math.min(used, 100)}%"></span></span>
+    </div>`;
+  });
+  el.hidden = rows.length === 0;
+  setHtml(el, rows.join(''));
+}

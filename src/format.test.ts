@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  accountLimit,
   cacheMinutesLeft,
   findPathLinks,
   parseLayout,
@@ -10,6 +11,7 @@ import {
   resolveIconName,
   resolvePathCandidates,
   timeAgo,
+  timeUntil,
   wheelReports,
 } from './format.ts';
 
@@ -108,6 +110,27 @@ test('cache countdown is null once expired', () => {
   assert.equal(cacheMinutesLeft(1000 + 61, 1000), 2);
   assert.equal(cacheMinutesLeft(1000, 1000), null);
   assert.equal(cacheMinutesLeft(undefined, 1000), null);
+});
+
+test('account limit takes the highest live window across panes and drops reset ones', () => {
+  const now = 1000;
+  const statuses = [
+    { rate_limits: { five_hour: { used_percentage: 20, resets_at: 5000 } } },
+    { rate_limits: { five_hour: { used_percentage: 34, resets_at: 5000 } } },
+    { rate_limits: { five_hour: { used_percentage: 90, resets_at: 900 } } },
+    null,
+    {},
+  ];
+  assert.deepEqual(accountLimit(statuses, 'five_hour', now), { used_percentage: 34, resets_at: 5000 });
+  assert.equal(accountLimit(statuses, 'seven_day', now), null);
+});
+
+test('time until a reset reads as days, hours or minutes', () => {
+  assert.equal(timeUntil(1000 + 3 * 86400 + 4 * 3600 + 59, 1000), '3d 4h');
+  assert.equal(timeUntil(1000 + 2 * 3600 + 14 * 60 + 5, 1000), '2h 14m');
+  assert.equal(timeUntil(1000 + 14 * 60 + 1, 1000), '15m');
+  assert.equal(timeUntil(1000, 1000), '');
+  assert.equal(timeUntil(undefined, 1000), '');
 });
 
 test('wheel reports repeat once per line, in SGR or X10 encoding', () => {

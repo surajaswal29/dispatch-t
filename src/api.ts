@@ -45,8 +45,8 @@ export interface ClaudeStatus {
   cost?: { total_cost_usd?: number };
   context_window?: { used_percentage?: number };
   rate_limits?: {
-    five_hour?: { used_percentage?: number };
-    seven_day?: { used_percentage?: number };
+    five_hour?: { used_percentage?: number; resets_at?: number };
+    seven_day?: { used_percentage?: number; resets_at?: number };
   };
   prompt_cache?: { warm?: boolean; expires_at?: number };
 }

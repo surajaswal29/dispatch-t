@@ -36,7 +36,7 @@ import { MenuEntry, showMenu } from './menus.ts';
 import { Palette, PaletteItem } from './palette.ts';
 import { TermPane } from './pane.ts';
 import { bindSettings } from './settings.ts';
-import { lineCounts, renderApprovals, renderChanges, renderSessions } from './sidebar.ts';
+import { lineCounts, renderApprovals, renderChanges, renderSessions, renderUsage } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
 import { Workspace } from './workspace.ts';
 
@@ -415,6 +415,7 @@ async function main(): Promise<void> {
     for (const pane of workspace.visiblePanes) setHtml(pane.bar, renderBar(pane, home, now));
     workspace.renderTabs();
     renderSidebar();
+    renderUsage(byId('usage'), workspace.panes, now);
     const layout = JSON.stringify(workspace.layout);
     if (layout !== savedLayout) {
       savedLayout = layout;

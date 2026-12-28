@@ -212,6 +212,42 @@ button {
   font-weight: 400;
 }
 
+/* Account-wide Claude limits at the foot of the sidebar. */
+.usage-section {
+  gap: 6px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.usage-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 3px;
+}
+
+.usage-bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bg-active);
+  overflow: hidden;
+}
+
+.usage-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.usage-row.warn .usage-bar span {
+  background: var(--yellow);
+}
+.usage-row.danger .usage-bar span {
+  background: var(--red);
+}
+
 .change-status {
   display: inline-block;
   width: 22px;

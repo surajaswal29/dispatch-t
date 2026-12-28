@@ -52,10 +52,6 @@ export function renderBar(pane: TermPane, home: string, nowSeconds: number): str
     if (ctx !== undefined) right.push(item(`ctx ${levelClass(ctx, 60, 85)}`, `ctx ${ctx}%`, 'Context window used'));
     const cost = formatCost(status.cost?.total_cost_usd);
     if (cost) right.push(item('cost', cost, 'Session cost'));
-    const fiveHour = status.rate_limits?.five_hour?.used_percentage;
-    const sevenDay = status.rate_limits?.seven_day?.used_percentage;
-    if (fiveHour !== undefined) right.push(item(`limit ${levelClass(fiveHour, 70, 90)}`, `5h ${fiveHour}%`, '5-hour limit used'));
-    if (sevenDay !== undefined) right.push(item(`limit ${levelClass(sevenDay, 70, 90)}`, `7d ${sevenDay}%`, '7-day limit used'));
     const cacheLeft = cacheMinutesLeft(status.prompt_cache?.expires_at, nowSeconds);
     right.push(
       cacheLeft === null
