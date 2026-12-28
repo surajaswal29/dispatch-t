@@ -515,14 +515,45 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   color: var(--text-dim);
 }
 
+#settings fieldset {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+#settings legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
 #settings label.check {
   flex-direction: row;
-  align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  color: var(--text);
+}
+
+#settings label.check small {
+  flex-basis: 100%;
+  padding-left: 28px;
+  color: var(--text-dim);
 }
 
 #settings input[type='text'],
-#settings input[type='number'] {
+#settings input[type='number'],
+#settings select {
   padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -531,7 +562,8 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   font: inherit;
 }
 
-#settings input:focus-visible {
+#settings input:focus-visible,
+#settings select:focus-visible {
   outline: 1px solid var(--accent);
 }
 

@@ -9,6 +9,10 @@ export interface Config {
   /** Option acts as Meta (Alt-word jumps, Option+Enter); turn off to type characters like # or € with Option. */
   optionIsMeta: boolean;
   startDir: string | null;
+  cursorStyle: 'block' | 'bar' | 'underline';
+  cursorBlink: boolean;
+  /** System notification when a pane you are not watching goes to "needs you" or "done". */
+  notifyClaude: boolean;
 }
 
 const DEFAULTS: Config = {
@@ -18,6 +22,9 @@ const DEFAULTS: Config = {
   scrollback: 10000,
   optionIsMeta: true,
   startDir: null,
+  cursorStyle: 'block',
+  cursorBlink: true,
+  notifyClaude: true,
 };
 
 export async function loadConfig(): Promise<Config> {

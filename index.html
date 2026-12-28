@@ -120,12 +120,32 @@
     <dialog id="settings" class="modal" aria-labelledby="settings-title">
       <h2 id="settings-title">Settings</h2>
       <form method="dialog">
-        <label>Font family <input name="fontFamily" type="text" spellcheck="false" /></label>
-        <label>Font size <input name="fontSize" type="number" min="9" max="28" step="1" required /></label>
-        <label>Line height <input name="lineHeight" type="number" min="1" max="2" step="0.05" required /></label>
-        <label>Scrollback lines <input name="scrollback" type="number" min="1000" max="200000" step="1000" required /></label>
-        <label class="check"><input name="optionIsMeta" type="checkbox" /> Option key acts as Meta (turn off to type # or € with Option)</label>
-        <label>Start folder <input name="startDir" type="text" placeholder="Home folder" spellcheck="false" /></label>
+        <fieldset>
+          <legend>Appearance</legend>
+          <label>Font family <input name="fontFamily" type="text" spellcheck="false" /></label>
+          <div class="settings-row">
+            <label>Font size <input name="fontSize" type="number" min="9" max="28" step="1" required /></label>
+            <label>Line height <input name="lineHeight" type="number" min="1" max="2" step="0.05" required /></label>
+            <label>Cursor
+              <select name="cursorStyle">
+                <option value="block">Block</option>
+                <option value="bar">Bar</option>
+                <option value="underline">Underline</option>
+              </select>
+            </label>
+          </div>
+          <label class="check"><input name="cursorBlink" type="checkbox" /> Blinking cursor</label>
+        </fieldset>
+        <fieldset>
+          <legend>Terminal</legend>
+          <label>Start folder <input name="startDir" type="text" placeholder="Home folder" spellcheck="false" /></label>
+          <label>Scrollback lines <input name="scrollback" type="number" min="1000" max="200000" step="1000" required /></label>
+          <label class="check"><input name="optionIsMeta" type="checkbox" /> Option key acts as Meta <small>Turn off to type # or € with Option</small></label>
+        </fieldset>
+        <fieldset>
+          <legend>Claude</legend>
+          <label class="check"><input name="notifyClaude" type="checkbox" /> Notify me <small>When Claude needs you or is done in a pane you are not watching</small></label>
+        </fieldset>
         <p class="settings-error" role="alert"></p>
         <p class="modal-actions">
           <small>Saved to ~/.config/dispatch/config.json</small>

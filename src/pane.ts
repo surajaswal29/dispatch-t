@@ -79,7 +79,8 @@ export class TermPane {
       fontFamily: config.fontFamily,
       fontSize: config.fontSize,
       lineHeight: config.lineHeight,
-      cursorBlink: true,
+      cursorStyle: config.cursorStyle,
+      cursorBlink: config.cursorBlink,
       macOptionIsMeta: config.optionIsMeta,
       allowProposedApi: true,
       scrollback: config.scrollback,
@@ -193,6 +194,8 @@ export class TermPane {
       lineHeight: config.lineHeight,
       scrollback: config.scrollback,
       macOptionIsMeta: config.optionIsMeta,
+      cursorStyle: config.cursorStyle,
+      cursorBlink: config.cursorBlink,
     });
     this.resize();
   }

@@ -212,7 +212,7 @@ async function main(): Promise<void> {
       pane.sessionId = pane.claude?.status?.session_id ?? pane.sessionId;
       const after = pane.claude?.state ?? null;
       if (after === 'done' && before !== 'done' && pane.queuedPrompt) sendQueuedPrompt(pane);
-      if (canNotify && after !== before && (after === 'needs_you' || after === 'done') && !isWatching(pane)) {
+      if (canNotify && config.notifyClaude && after !== before && (after === 'needs_you' || after === 'done') && !isWatching(pane)) {
         sendNotification({ title: `${pane.label}: ${STATE_LABELS[after]}`, body: pane.claude?.status?.session_name ?? 'Claude Code' });
       }
     }

@@ -1,15 +1,18 @@
 import { readConfig, writeConfig } from './api.ts';
 import { Config } from './config.ts';
 
-type Field = { key: keyof Config; kind: 'text' | 'number' | 'checkbox' };
+type Field = { key: keyof Config; kind: 'text' | 'select' | 'number' | 'checkbox' };
 
 const FIELDS: Field[] = [
   { key: 'fontFamily', kind: 'text' },
   { key: 'fontSize', kind: 'number' },
   { key: 'lineHeight', kind: 'number' },
+  { key: 'cursorStyle', kind: 'select' },
+  { key: 'cursorBlink', kind: 'checkbox' },
   { key: 'scrollback', kind: 'number' },
   { key: 'optionIsMeta', kind: 'checkbox' },
   { key: 'startDir', kind: 'text' },
+  { key: 'notifyClaude', kind: 'checkbox' },
 ];
 
 /**
