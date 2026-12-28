@@ -1,0 +1,16 @@
+<!-- Dispatch app icon source; regenerate the PNG/ICNS/ICO set with `npx tauri icon src-tauri/icons/logo.svg`.
+     A prompt chevron sending work to three sessions, coloured like their states: done, working, needs you. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#292e42"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#3b4261" stroke-width="4"/>
+  <path d="M262 370 L404 512 L262 654" fill="none" stroke="#c0caf5" stroke-width="68" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="488" y="342" width="290" height="64" rx="32" fill="#9ece6a"/>
+  <rect x="488" y="480" width="226" height="64" rx="32" fill="#7aa2f7"/>
+  <rect x="488" y="618" width="162" height="64" rx="32" fill="#ff9e64"/>
+</svg>
