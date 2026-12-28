@@ -4,7 +4,7 @@ mod pty;
 mod transcript;
 
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
 /// App and Edit menus only. The default menu's Close Window (Cmd+W) would close the whole app
 /// instead of the focused pane; the Edit menu keeps copy and paste working in the web view.
@@ -37,6 +37,7 @@ pub fn run() {
     files::clear_state_dir();
     tauri::Builder::default()
         .setup(|app| {
+            pty::set_resource_dir(app.path().resource_dir()?);
             app.set_menu(build_menu(app.handle())?)?;
             Ok(())
         })

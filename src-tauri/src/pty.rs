@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::State;
@@ -49,9 +49,19 @@ fn size(cols: u16, rows: u16) -> PtySize {
     PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
 }
 
-/// The Dispatch source folder, which holds `shell/` and `scripts/`.
+static RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Set once at startup to the app bundle's Resources folder, where release builds ship `shell/` and `scripts/`.
+pub fn set_resource_dir(dir: PathBuf) {
+    let _ = RESOURCE_DIR.set(dir);
+}
+
+/// The folder that holds `shell/` and `scripts/`: the bundle's Resources in a release build, the source
+/// tree under `tauri dev` so edits to the zsh setup and hooks apply without a rebuild.
 fn dispatch_home() -> PathBuf {
-    // shortcut: points into the source tree, so it only works under `tauri dev`; bundle as resources before packaging
+    if let (false, Some(dir)) = (cfg!(debug_assertions), RESOURCE_DIR.get()) {
+        return dir.clone();
+    }
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     dir.canonicalize().unwrap_or(dir)
 }
