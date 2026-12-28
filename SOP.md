@@ -1,6 +1,6 @@
-# ccterm — Standard Operating Procedure
+# Dispatch — Standard Operating Procedure
 
-ccterm is a lightweight macOS terminal built for working with Claude Code across several
+Dispatch is a lightweight macOS terminal built for working with Claude Code across several
 git worktrees. It is a Tauri v2 app (Rust backend, TypeScript frontend, about 2,100 lines)
 and lives in `~/ccterm`. It runs in dev mode only for now; there is no packaged `.app` yet.
 
@@ -16,7 +16,7 @@ and lives in `~/ccterm`. It runs in dev mode only for now; there is no packaged 
 | Finding things | `⌘P` quick open over every file in the repo (fuzzy), `⌘⇧P` command list. |
 | Claude helpers | `⇧Enter` adds a new line in the Claude prompt, `⌘Enter` in quick open inserts `@path`, dropped files paste as quoted paths, right-click "Mention in Claude". |
 | Alerts | macOS notification and Dock badge when a session needs you or finishes while you are looking elsewhere. `⌘W` asks twice before closing a pane where Claude is working. |
-| Shell | In ccterm only: `ls` shows a one-level tree (folders first, `.gitignore` applied), `lt` shows two levels. `ls -la` and other flags stay plain `ls`. |
+| Shell | In Dispatch only: `ls` shows a one-level tree (folders first, `.gitignore` applied), `lt` shows two levels. `ls -la` and other flags stay plain `ls`. |
 
 ## 2. One-time setup
 
@@ -49,7 +49,7 @@ cd ~/ccterm && npm run tauri dev
 ### Work with Claude
 
 1. Open a tab (`⌘T`) and `cd` into a worktree. The bar shows branch, changes and PR within a few seconds.
-2. Run `claude`. Inside ccterm it runs with ccterm's extra settings, so the bar and sidebar show
+2. Run `claude`. Inside Dispatch it runs with Dispatch's extra settings, so the bar and sidebar show
    its model, context %, cost, limits and state.
 3. Split (`⌘D`) for another session, or open another tab for another worktree. Each repo keeps
    its own tab colour.
@@ -75,7 +75,7 @@ cd ~/ccterm && npm run tauri dev
 
 ## 4. Configuration
 
-Optional file `~/.config/ccterm/config.json`. Every key is optional:
+Optional file `~/.config/dispatch/config.json`. Every key is optional:
 
 ```json
 {
@@ -96,15 +96,15 @@ Optional file `~/.config/ccterm/config.json`. Every key is optional:
 
 No global Claude settings are changed. The chain is:
 
-1. Every pane shell gets `CCTERM_PANE=<id>`, `CCTERM_STATE_DIR=~/.cache/ccterm/panes`
-   and `CCTERM_HOME=~/ccterm`, and loses any inherited Claude session variables.
-2. zsh starts with ccterm's dotfiles (`shell/zsh/`). They load your own `~/.zshenv`,
+1. Every pane shell gets `DISPATCH_PANE=<id>`, `DISPATCH_STATE_DIR=~/.cache/dispatch/panes`
+   and `DISPATCH_HOME=~/ccterm`, and loses any inherited Claude session variables.
+2. zsh starts with Dispatch's dotfiles (`shell/zsh/`). They load your own `~/.zshenv`,
    `~/.zprofile` and `~/.zshrc` first, then add: folder reporting (OSC 7), the `ls` / `lt` tree,
    and `alias claude='claude --settings ~/ccterm/scripts/claude-settings.json'`.
-3. That settings file adds, for sessions started in ccterm only:
-   - a **status line** (`scripts/ccterm-statusline.sh`) that saves Claude's status JSON to
+3. That settings file adds, for sessions started in Dispatch only:
+   - a **status line** (`scripts/dispatch-statusline.sh`) that saves Claude's status JSON to
      `<pane>.status.json`, then passes it on to your usual status line, so its look does not change;
-   - **hooks** (`scripts/ccterm-hook.sh`) that write `<pane>.state`:
+   - **hooks** (`scripts/dispatch-hook.sh`) that write `<pane>.state`:
      SessionStart → idle, UserPromptSubmit and PostToolUse → working,
      Notification → needs you (the idle reminder is ignored), Stop → done, SessionEnd → files removed.
 4. The app reads that folder every second, git every 4 seconds (visible tab only, without taking
@@ -138,7 +138,7 @@ No global Claude settings are changed. The chain is:
 | `src/palette.ts` | `⌘P` / `⌘⇧P` picker (fzf) |
 | `src/menus.ts` · `src/ui.ts` | Native menus; toast, storage, resizers |
 | `src/format.ts` | Pure helpers (tested) |
-| `shell/zsh/` | ccterm's zsh startup files |
+| `shell/zsh/` | Dispatch's zsh startup files |
 | `scripts/` | Claude status line, hook and settings |
 | `PLAN.md` | Design notes and history |
 
@@ -157,10 +157,10 @@ other commands. Useful for layout checks; it does not test the real shell or Cla
 | Symptom | Cause and fix |
 | --- | --- |
 | `ls` shows plain columns | The shell started before the change, or `tree` is missing. Open a new tab (`⌘T`). |
-| Bar shows no Claude info | Claude was started outside ccterm, or as `command claude`. Start it with `claude` in a ccterm pane. |
+| Bar shows no Claude info | Claude was started outside Dispatch, or as `command claude`. Start it with `claude` in a Dispatch pane. |
 | No branch or PR | Folder is not a git repo, or `gh` is not logged in (`gh auth status`). PR info refreshes every 60 s. |
 | `⌘P` says it needs a git repo | Quick open lists files with `git ls-files`; `cd` into a repo. |
-| No notifications | Allow ccterm in System Settings → Notifications. In dev mode the icon may be generic. |
+| No notifications | Allow Dispatch in System Settings → Notifications. In dev mode the icon may be generic. |
 | Round bubble next to the prompt | Probably the macOS input-source indicator (not confirmed). The macOS-wide switch: `defaults write kCFPreferencesAnyApplication TSMLanguageIndicatorEnabled 0`, then log out and in. |
 | App will not start: port 1420 in use | Another `tauri dev` is running. Quit it first. |
 

@@ -423,11 +423,11 @@ mod tests {
         );
     }
 
-    /// Format-drift check against a real session: `CCTERM_TRANSCRIPT=<file.jsonl> cargo test real_transcript -- --ignored --nocapture`.
+    /// Format-drift check against a real session: `DISPATCH_TRANSCRIPT=<file.jsonl> cargo test real_transcript -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn real_transcript_normalizes_without_orphans() {
-        let path = std::env::var("CCTERM_TRANSCRIPT").expect("set CCTERM_TRANSCRIPT");
+        let path = std::env::var("DISPATCH_TRANSCRIPT").expect("set DISPATCH_TRANSCRIPT");
         let events: Vec<Event> = std::fs::read_to_string(path).unwrap().lines().flat_map(normalize).collect();
         let mut counts = std::collections::BTreeMap::new();
         for event in &events {
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn cursor_reads_appends_and_restarts_after_truncation() {
         use std::io::Write;
-        let path = std::env::temp_dir().join(format!("ccterm-cursor-{}.jsonl", std::process::id()));
+        let path = std::env::temp_dir().join(format!("dispatch-cursor-{}.jsonl", std::process::id()));
         let prompt = |text: &str| line(json!({"type":"user","timestamp":"t","message":{"content":text}}));
         let first = prompt("one");
         let second = prompt("two");

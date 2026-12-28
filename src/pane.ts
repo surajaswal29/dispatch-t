@@ -24,7 +24,7 @@ export interface PaneEvents {
   onOpenPath(pane: TermPane, path: string, line: number | null): void;
 }
 
-/** One shell: an xterm view, its PTY, and what ccterm knows about it (folder, git, PR, Claude). */
+/** One shell: an xterm view, its PTY, and what Dispatch knows about it (folder, git, PR, Claude). */
 export class TermPane {
   readonly el = document.createElement('section');
   readonly bar = document.createElement('footer');

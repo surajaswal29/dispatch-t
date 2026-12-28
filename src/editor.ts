@@ -230,14 +230,14 @@ export class EditorPanel {
   private addCommands(target: monaco.editor.IStandaloneCodeEditor): void {
     target.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save());
     target.addAction({
-      id: 'ccterm.note',
+      id: 'dispatch.note',
       label: 'Note for Claude…',
       keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyN],
       contextMenuGroupId: 'navigation',
       run: () => this.noteForClaude(),
     });
     target.addAction({
-      id: 'ccterm.github',
+      id: 'dispatch.github',
       label: 'Open Line on GitHub',
       contextMenuGroupId: 'navigation',
       run: () => void this.openOnGithub(),

@@ -11,7 +11,7 @@ use tauri::State;
 
 use crate::files::{remove_pane_state, state_dir};
 
-/// Set by a Claude Code session that launched ccterm (for example `tauri dev` run from Claude).
+/// Set by a Claude Code session that launched Dispatch (for example `tauri dev` run from Claude).
 /// Pane shells must not inherit them, or a `claude` started in a pane acts as that session's child.
 const CLAUDE_SESSION_VARS: [&str; 10] = [
     "CLAUDECODE",
@@ -49,8 +49,8 @@ fn size(cols: u16, rows: u16) -> PtySize {
     PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
 }
 
-/// The ccterm source folder, which holds `shell/` and `scripts/`.
-fn ccterm_home() -> PathBuf {
+/// The Dispatch source folder, which holds `shell/` and `scripts/`.
+fn dispatch_home() -> PathBuf {
     // shortcut: points into the source tree, so it only works under `tauri dev`; bundle as resources before packaging
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     dir.canonicalize().unwrap_or(dir)
@@ -75,7 +75,7 @@ fn forward_batched(chunks: Receiver<Vec<u8>>, on_data: Channel<InvokeResponseBod
     let _ = on_data.send(InvokeResponseBody::Raw(Vec::new()));
 }
 
-/// The login shell for pane `id`: in `cwd` (home if missing), with ccterm's variables and
+/// The login shell for pane `id`: in `cwd` (home if missing), with Dispatch's variables and
 /// without the launching Claude session's. `port` (worktree tabs) becomes `PORT`.
 fn shell_command(id: u32, cwd: Option<String>, port: Option<u16>) -> CommandBuilder {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
@@ -88,18 +88,18 @@ fn shell_command(id: u32, cwd: Option<String>, port: Option<u16>) -> CommandBuil
     }
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    cmd.env("TERM_PROGRAM", "ccterm");
-    cmd.env("CCTERM_PANE", id.to_string());
-    cmd.env("CCTERM_STATE_DIR", state_dir());
-    cmd.env("CCTERM_HOME", ccterm_home());
+    cmd.env("TERM_PROGRAM", "dispatch");
+    cmd.env("DISPATCH_PANE", id.to_string());
+    cmd.env("DISPATCH_STATE_DIR", state_dir());
+    cmd.env("DISPATCH_HOME", dispatch_home());
     if let Some(port) = port {
         cmd.env("PORT", port.to_string());
     }
     if shell.ends_with("zsh") {
         if let Ok(user_zdotdir) = std::env::var("ZDOTDIR") {
-            cmd.env("CCTERM_USER_ZDOTDIR", user_zdotdir);
+            cmd.env("DISPATCH_USER_ZDOTDIR", user_zdotdir);
         }
-        cmd.env("ZDOTDIR", ccterm_home().join("shell/zsh"));
+        cmd.env("ZDOTDIR", dispatch_home().join("shell/zsh"));
     }
     cmd
 }
@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pane_shell_drops_claude_session_vars_and_sets_ccterm_ones() {
+    fn pane_shell_drops_claude_session_vars_and_sets_dispatch_ones() {
         // SAFETY: test-only; no other test in this binary reads these variables.
         unsafe {
             std::env::set_var("CLAUDECODE", "1");
@@ -181,7 +181,7 @@ mod tests {
         let cmd = shell_command(7, None, None);
         assert_eq!(cmd.get_env("CLAUDECODE"), None);
         assert_eq!(cmd.get_env("CLAUDE_CODE_SESSION_ID"), None);
-        assert_eq!(cmd.get_env("CCTERM_PANE").and_then(|v| v.to_str()), Some("7"));
+        assert_eq!(cmd.get_env("DISPATCH_PANE").and_then(|v| v.to_str()), Some("7"));
     }
 
     #[test]

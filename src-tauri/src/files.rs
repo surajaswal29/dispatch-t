@@ -15,7 +15,7 @@ fn home() -> PathBuf {
 
 /// Where the Claude status line script and hooks write per-pane files.
 pub fn state_dir() -> PathBuf {
-    home().join(".cache/ccterm/panes")
+    home().join(".cache/dispatch/panes")
 }
 
 pub fn remove_pane_state(id: u32) {
@@ -74,7 +74,7 @@ pub fn write_text(path: String, content: String) -> Result<(), String> {
 }
 
 fn config_path() -> PathBuf {
-    home().join(".config/ccterm/config.json")
+    home().join(".config/dispatch/config.json")
 }
 
 #[tauri::command]

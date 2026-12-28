@@ -30,7 +30,7 @@ export interface DirEntry {
   is_dir: boolean;
 }
 
-/** The JSON Claude Code sends to its status line command (only the fields ccterm shows). */
+/** The JSON Claude Code sends to its status line command (only the fields Dispatch shows). */
 export interface ClaudeStatus {
   cwd?: string;
   session_id?: string;

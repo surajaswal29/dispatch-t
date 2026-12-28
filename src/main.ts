@@ -88,7 +88,7 @@ async function main(): Promise<void> {
     onOpenPath: (pane, path, line) => void openPath(pane, path, line),
     onActiveChange: () => {
       renderSidebar();
-      void appWindow.setTitle(`${workspace.activeTabName || 'ccterm'} — ccterm`);
+      void appWindow.setTitle(`${workspace.activeTabName || 'Dispatch'} — Dispatch`);
       void refreshGit();
     },
     onCloseTab: (panes, close) => {

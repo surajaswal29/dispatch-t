@@ -1,14 +1,14 @@
 {
   "statusLine": {
     "type": "command",
-    "command": "\"$CCTERM_HOME/scripts/ccterm-statusline.sh\""
+    "command": "\"$DISPATCH_HOME/scripts/dispatch-statusline.sh\""
   },
   "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" idle" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" working" }] }],
-    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" working" }] }],
-    "Notification": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" needs_you" }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" done" }] }],
-    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "\"$CCTERM_HOME/scripts/ccterm-hook.sh\" end" }] }]
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" idle" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" working" }] }],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" working" }] }],
+    "Notification": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" needs_you" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" done" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "\"$DISPATCH_HOME/scripts/dispatch-hook.sh\" end" }] }]
   }
 }

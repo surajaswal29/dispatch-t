@@ -1,6 +1,6 @@
 import { readConfig } from './api.ts';
 
-/** `~/.config/ccterm/config.json`; every key is optional. */
+/** `~/.config/dispatch/config.json`; every key is optional. */
 export interface Config {
   fontFamily: string;
   fontSize: number;

@@ -11,7 +11,7 @@ use tauri::{AppHandle, Wry};
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let app_menu = Submenu::with_items(
         app,
-        "ccterm",
+        "Dispatch",
         true,
         &[&PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::quit(app, None)?],
     )?;

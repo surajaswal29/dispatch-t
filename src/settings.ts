@@ -13,7 +13,7 @@ const FIELDS: Field[] = [
 ];
 
 /**
- * The Settings dialog over `~/.config/ccterm/config.json`. Saving keeps keys it does not know,
+ * The Settings dialog over `~/.config/dispatch/config.json`. Saving keeps keys it does not know,
  * updates `config` in place (every pane and the editor share that object), then calls `onSave`.
  */
 export function bindSettings(dialog: HTMLDialogElement, config: Config, onSave: () => void): () => void {
