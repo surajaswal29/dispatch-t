@@ -31,6 +31,7 @@ export interface PaneEvents {
 export class TermPane {
   readonly el = document.createElement('section');
   readonly bar = document.createElement('footer');
+  readonly queueBar = document.createElement('div');
   readonly term: Terminal;
   private readonly fit = new FitAddon();
   private readonly search = new SearchAddon();
@@ -68,9 +69,11 @@ export class TermPane {
     this.cwd = cwd;
     this.el.className = 'pane';
     this.bar.className = 'pane-bar';
+    this.queueBar.className = 'pane-queue';
+    this.queueBar.hidden = true;
     const view = this.termView;
     view.className = 'pane-term';
-    this.el.append(view, this.buildSearchForm(), this.bar);
+    this.el.append(view, this.buildSearchForm(), this.queueBar, this.bar);
 
     this.term = new Terminal({
       fontFamily: config.fontFamily,

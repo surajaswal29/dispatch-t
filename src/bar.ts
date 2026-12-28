@@ -59,9 +59,17 @@ export function renderBar(pane: TermPane, home: string, nowSeconds: number): str
         : item(`cache ${cacheLeft <= 5 ? 'warn' : ''}`, `cache ${cacheLeft}m`, 'Minutes until the prompt cache expires'),
     );
   }
-  if (pane.queuedPrompt) right.push(item('queued', '⏵ queued', `Sent when Claude is done: ${pane.queuedPrompt}`));
   const state = pane.claude?.state;
   if (state && state !== 'idle') right.push(item(`state state-${state}`, STATE_LABELS[state]));
 
   return `<div class="bar-left">${left.join('')}</div><div class="bar-right">${right.join('')}</div>`;
+}
+
+/** The strip above the bar while a prompt waits for Claude to finish; clicks are handled in main. */
+export function renderQueue(pane: TermPane): string {
+  if (!pane.queuedPrompt) return '';
+  return `<span class="queue-label">Queued</span>
+    <button class="queue-text" data-action="queue-edit" title="Edit (sent when Claude is done)">${escapeHtml(pane.queuedPrompt)}</button>
+    <button class="queue-action" data-action="queue-run">Run now</button>
+    <button class="queue-action" data-action="queue-cancel">Cancel</button>`;
 }

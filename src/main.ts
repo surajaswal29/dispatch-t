@@ -25,7 +25,7 @@ import {
   transcriptUnwatch,
   transcriptWatch,
 } from './api.ts';
-import { renderBar, STATE_LABELS } from './bar.ts';
+import { renderBar, renderQueue, STATE_LABELS } from './bar.ts';
 import { loadConfig } from './config.ts';
 import { ConversationView } from './conversation.ts';
 import { pendingTool, TranscriptEvent } from './conversation-model.ts';
@@ -186,6 +186,22 @@ async function main(): Promise<void> {
     }
     syncChats();
     if (!document.hidden) render();
+  }
+
+  /** Run now hands the prompt to Claude at once; Claude Code holds it itself if it is still working. */
+  function handleQueueAction(pane: TermPane, action: string): void {
+    if (action === 'queue-edit') {
+      workspace.focusPane(pane);
+      return queuePrompt();
+    }
+    if (action === 'queue-run') {
+      if (!pane.claude?.state) return showToast('Claude is not running in this pane.');
+      sendQueuedPrompt(pane);
+    } else {
+      pane.queuedPrompt = null;
+    }
+    render();
+    pane.focus();
   }
 
   function sendQueuedPrompt(pane: TermPane): void {
@@ -412,7 +428,11 @@ async function main(): Promise<void> {
   let savedLayout = '';
   function render(): void {
     const now = Date.now() / 1000;
-    for (const pane of workspace.visiblePanes) setHtml(pane.bar, renderBar(pane, home, now));
+    for (const pane of workspace.visiblePanes) {
+      setHtml(pane.bar, renderBar(pane, home, now));
+      setHtml(pane.queueBar, renderQueue(pane));
+      pane.queueBar.hidden = !pane.queuedPrompt;
+    }
     workspace.renderTabs();
     renderSidebar();
     renderUsage(byId('usage'), workspace.panes, now);
@@ -483,9 +503,10 @@ async function main(): Promise<void> {
   });
   byId('stage').addEventListener('click', (event) => {
     const target = event.target as HTMLElement;
-    if (target.closest('[data-action="toggle-view"]')) {
-      return toggleConversation(workspace.panes.find((pane) => pane.el.contains(target)) ?? null);
-    }
+    const pane = workspace.panes.find((p) => p.el.contains(target)) ?? null;
+    const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
+    if (action === 'toggle-view') return toggleConversation(pane);
+    if (pane && action?.startsWith('queue-')) return handleQueueAction(pane, action);
     const url = target.closest<HTMLElement>('[data-url]')?.dataset.url;
     if (url) void openUrl(url);
   });
