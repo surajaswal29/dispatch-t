@@ -130,8 +130,13 @@ export class Workspace {
     this.removeTab(tab);
   }
 
-  /** Focus moves to the tab on the left only when the closed tab was the one on screen. */
+  /**
+   * Focus moves to the tab on the left only when the closed tab was the one on screen. The render
+   * cache is cleared because the replacement tab can look identical, and the old buttons would
+   * keep closing the removed tab.
+   */
   private removeTab(tab: Tab): void {
+    this.renderedTabs = '';
     tab.el.remove();
     const index = this.tabs.indexOf(tab);
     this.tabs.splice(index, 1);
