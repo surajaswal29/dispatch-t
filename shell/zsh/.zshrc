@@ -1,4 +1,7 @@
 ZDOTDIR=${DISPATCH_USER_ZDOTDIR:-$HOME}
+# /etc/zshrc set HISTFILE while ZDOTDIR still pointed here, which put history in Dispatch's own folder
+# (inside the app bundle once installed). Point it back before the user's .zshrc, so theirs still wins.
+HISTFILE=$ZDOTDIR/.zsh_history
 [[ -f $ZDOTDIR/.zshrc ]] && source $ZDOTDIR/.zshrc
 # ZDOTDIR stays on the user's folder from here, so .zlogin and child shells see their real setup.
 unset DISPATCH_ZDOTDIR
