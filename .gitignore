@@ -25,3 +25,6 @@ dist-ssr
 
 # Shell history written by panes
 shell/zsh/.zsh_history
+
+# Local planning notes from the superpowers workflow
+docs/superpowers/
