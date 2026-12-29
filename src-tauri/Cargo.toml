@@ -1,8 +1,10 @@
 [package]
 name = "dispatch"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "A macOS terminal for running several Claude Code sessions at once"
+authors = ["surajaswal29"]
+license = "MIT"
+repository = "https://github.com/surajaswal29/dispatch-t"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
