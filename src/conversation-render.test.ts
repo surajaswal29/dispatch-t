@@ -56,7 +56,10 @@ test('open state comes from the caller', () => {
 });
 
 test('running and interrupted states are visible', () => {
-  const running = renderTurn({ ...turn, status: 'running', items: [{ ...edit, status: 'running', endedAt: undefined }] }, closed);
+  const running = renderTurn(
+    { ...turn, status: 'running', items: [{ ...edit, status: 'running', endedAt: undefined }] },
+    closed,
+  );
   assert.match(running, /turn-running/);
   assert.match(running, /tool-running/);
   assert.match(renderTurn({ ...turn, status: 'interrupted' }, closed), /Interrupted/);

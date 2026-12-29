@@ -1,5 +1,5 @@
 import { readConfig, writeConfig } from './api.ts';
-import { Config } from './config.ts';
+import type { Config } from './config.ts';
 
 type Field = { key: keyof Config; kind: 'text' | 'select' | 'number' | 'checkbox' };
 

@@ -1,4 +1,4 @@
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::State;
+use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::files::{remove_pane_state, state_dir};
 
@@ -46,7 +46,12 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
-    PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
+    PtySize {
+        rows,
+        cols,
+        pixel_width: 0,
+        pixel_height: 0,
+    }
 }
 
 static RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -88,7 +93,12 @@ fn forward_batched(chunks: Receiver<Vec<u8>>, on_data: Channel<InvokeResponseBod
 /// The login shell for pane `id`: in `cwd` (home if missing), with Dispatch's variables and
 /// without the launching Claude session's. `port` (worktree tabs) becomes `PORT`; `short_prompt`
 /// asks `shell/zsh/.zshrc` to drop user@host from the prompt.
-fn shell_command(id: u32, cwd: Option<String>, port: Option<u16>, short_prompt: bool) -> CommandBuilder {
+fn shell_command(
+    id: u32,
+    cwd: Option<String>,
+    port: Option<u16>,
+    short_prompt: bool,
+) -> CommandBuilder {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let mut cmd = CommandBuilder::new(&shell);
     cmd.arg("-l");
@@ -131,7 +141,10 @@ pub fn pty_spawn(
 ) -> Result<u32, String> {
     let id = panes.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     let pair = native_pty_system().openpty(size(cols, rows)).map_err(err)?;
-    let child = pair.slave.spawn_command(shell_command(id, cwd, port, short_prompt)).map_err(err)?;
+    let child = pair
+        .slave
+        .spawn_command(shell_command(id, cwd, port, short_prompt))
+        .map_err(err)?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(err)?;
     let writer = pair.master.take_writer().map_err(err)?;
@@ -147,7 +160,14 @@ pub fn pty_spawn(
     });
     std::thread::spawn(move || forward_batched(chunks_rx, on_data));
 
-    panes.panes.lock().unwrap().insert(id, Pane { writer, master: pair.master, child });
+    panes.panes.lock().unwrap().insert(
+        id,
+        Pane {
+            writer,
+            master: pair.master,
+            child,
+        },
+    );
     Ok(id)
 }
 
@@ -196,17 +216,33 @@ mod tests {
         let cmd = shell_command(7, None, None, false);
         assert_eq!(cmd.get_env("CLAUDECODE"), None);
         assert_eq!(cmd.get_env("CLAUDE_CODE_SESSION_ID"), None);
-        assert_eq!(cmd.get_env("DISPATCH_PANE").and_then(|v| v.to_str()), Some("7"));
+        assert_eq!(
+            cmd.get_env("DISPATCH_PANE").and_then(|v| v.to_str()),
+            Some("7")
+        );
     }
 
     #[test]
     fn worktree_pane_gets_its_port() {
-        assert_eq!(shell_command(1, None, Some(3002), false).get_env("PORT").and_then(|v| v.to_str()), Some("3002"));
+        assert_eq!(
+            shell_command(1, None, Some(3002), false)
+                .get_env("PORT")
+                .and_then(|v| v.to_str()),
+            Some("3002")
+        );
     }
 
     #[test]
     fn short_prompt_is_passed_to_the_shell_only_when_on() {
-        assert_eq!(shell_command(1, None, None, true).get_env("DISPATCH_SHORT_PROMPT").and_then(|v| v.to_str()), Some("1"));
-        assert_eq!(shell_command(1, None, None, false).get_env("DISPATCH_SHORT_PROMPT"), None);
+        assert_eq!(
+            shell_command(1, None, None, true)
+                .get_env("DISPATCH_SHORT_PROMPT")
+                .and_then(|v| v.to_str()),
+            Some("1")
+        );
+        assert_eq!(
+            shell_command(1, None, None, false).get_env("DISPATCH_SHORT_PROMPT"),
+            None
+        );
     }
 }

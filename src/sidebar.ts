@@ -1,7 +1,7 @@
-import { GitInfo } from './api.ts';
+import type { GitInfo } from './api.ts';
 import { escapeHtml, STATE_LABELS } from './bar.ts';
 import { accountLimit, formatCost, levelClass, timeUntil } from './format.ts';
-import { TermPane } from './pane.ts';
+import type { TermPane } from './pane.ts';
 import { setHtml } from './ui.ts';
 
 const LIMIT_LABELS = { five_hour: '5h limit', seven_day: '7d limit' } as const;
@@ -28,7 +28,10 @@ export function renderSessions(el: HTMLElement, panes: TermPane[], active: TermP
  * Permission prompts waiting in any tab. Approve and Reject appear only once the tool is known,
  * so nothing is approved blind; Open jumps to the pane for the prompt's other choices.
  */
-export function renderApprovals(el: HTMLElement, waiting: { pane: TermPane; tool: { name: string; summary: string } }[]): void {
+export function renderApprovals(
+  el: HTMLElement,
+  waiting: { pane: TermPane; tool: { name: string; summary: string } }[],
+): void {
   const cards = waiting.map(({ pane, tool }) => {
     const where = [pane.label, pane.git?.branch].filter(Boolean).join(' · ');
     const answers = tool.name

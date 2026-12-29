@@ -190,7 +190,8 @@ export function accountLimit(
     const limit = status?.rate_limits?.[window];
     if (limit?.used_percentage === undefined) continue;
     if (limit.resets_at !== undefined && limit.resets_at <= nowSeconds) continue;
-    if (!best || limit.used_percentage > best.used_percentage) best = { ...limit, used_percentage: limit.used_percentage };
+    if (!best || limit.used_percentage > best.used_percentage)
+      best = { ...limit, used_percentage: limit.used_percentage };
   }
   return best;
 }
@@ -214,8 +215,28 @@ export const TAB_COLORS = ['blue', 'green', 'magenta', 'orange', 'cyan', 'yellow
 
 /** Bootstrap Icons names (without `bi-`). */
 export const TAB_ICONS = [
-  'terminal', 'rocket-takeoff', 'lightning-charge', 'cpu', 'database', 'globe2', 'box-seam', 'cloud', 'bug', 'gear',
-  'tree', 'flag', 'star', 'gem', 'puzzle', 'palette', 'braces', 'hexagon', 'diamond', 'feather', 'compass', 'fire',
+  'terminal',
+  'rocket-takeoff',
+  'lightning-charge',
+  'cpu',
+  'database',
+  'globe2',
+  'box-seam',
+  'cloud',
+  'bug',
+  'gear',
+  'tree',
+  'flag',
+  'star',
+  'gem',
+  'puzzle',
+  'palette',
+  'braces',
+  'hexagon',
+  'diamond',
+  'feather',
+  'compass',
+  'fire',
 ];
 
 /** The first option no open tab uses; once all are taken, they repeat in order. */

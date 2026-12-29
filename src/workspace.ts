@@ -1,8 +1,8 @@
 import Split from 'split.js';
 
-import { Config } from './config.ts';
-import { firstUnused, PaneLayout, TAB_COLORS, TAB_ICONS, TabLayout } from './format.ts';
-import { PaneEvents, TermPane } from './pane.ts';
+import type { Config } from './config.ts';
+import { firstUnused, type PaneLayout, TAB_COLORS, TAB_ICONS, type TabLayout } from './format.ts';
+import { type PaneEvents, TermPane } from './pane.ts';
 
 const PANE_GUTTER_PX = 5;
 const PANE_MIN_WIDTH_PX = 240;
@@ -59,8 +59,18 @@ export class Workspace {
       panes: [],
       split: null,
       name,
-      color: color ?? firstUnused(TAB_COLORS, this.tabs.map((t) => t.color)),
-      icon: icon ?? firstUnused(TAB_ICONS, this.tabs.map((t) => t.icon)),
+      color:
+        color ??
+        firstUnused(
+          TAB_COLORS,
+          this.tabs.map((t) => t.color),
+        ),
+      icon:
+        icon ??
+        firstUnused(
+          TAB_ICONS,
+          this.tabs.map((t) => t.icon),
+        ),
     };
     tab.el.className = `tab-panes color-${tab.color}`;
     this.stage.append(tab.el);

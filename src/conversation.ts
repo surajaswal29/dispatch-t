@@ -8,8 +8,21 @@ import { showToast } from './ui.ts';
 
 /** Fence names Claude uses, mapped to Monaco language ids. */
 const LANGUAGES: Record<string, string> = {
-  ts: 'typescript', tsx: 'typescript', js: 'javascript', jsx: 'javascript', sh: 'shell', bash: 'shell', zsh: 'shell',
-  py: 'python', rs: 'rust', yml: 'yaml', md: 'markdown', json: 'json', css: 'css', html: 'html', diff: 'plaintext',
+  ts: 'typescript',
+  tsx: 'typescript',
+  js: 'javascript',
+  jsx: 'javascript',
+  sh: 'shell',
+  bash: 'shell',
+  zsh: 'shell',
+  py: 'python',
+  rs: 'rust',
+  yml: 'yaml',
+  md: 'markdown',
+  json: 'json',
+  css: 'css',
+  html: 'html',
+  diff: 'plaintext',
 };
 /** Within this many pixels of the bottom counts as "at the bottom", so auto-scroll stays on. */
 const BOTTOM_SLACK_PX = 40;
@@ -238,11 +251,15 @@ export class ConversationView {
     if (act === 'copy') {
       const text = lastResponse(this.turns);
       if (!text) return showToast('No response to copy yet.');
-      copyText(text).then(() => showToast('Response copied'), (error: unknown) => showToast(`Copy failed: ${error}`));
+      copyText(text).then(
+        () => showToast('Response copied'),
+        (error: unknown) => showToast(`Copy failed: ${error}`),
+      );
     }
     if (act === 'expand' || act === 'collapse') {
       for (const turn of this.turns) {
-        for (const item of turn.items) if (item.type === 'tool') this.overrides.set(`tool:${item.id}`, act === 'expand');
+        for (const item of turn.items)
+          if (item.type === 'tool') this.overrides.set(`tool:${item.id}`, act === 'expand');
       }
       this.render();
     }
@@ -269,7 +286,11 @@ export class ConversationView {
     const path = target.closest<HTMLElement>('[data-open-path]')?.dataset.openPath;
     if (path) return this.events.onOpenFile(path);
     const copy = target.closest('.code-copy')?.parentElement?.querySelector('code')?.textContent;
-    if (copy != null) copyText(copy).then(() => showToast('Code copied'), (error: unknown) => showToast(`Copy failed: ${error}`));
+    if (copy != null)
+      copyText(copy).then(
+        () => showToast('Code copied'),
+        (error: unknown) => showToast(`Copy failed: ${error}`),
+      );
   }
 
   private isAtBottom(): boolean {

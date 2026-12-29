@@ -18,7 +18,10 @@ test('a prompt starts a turn and tool results pair with their calls', () => {
   const [turn] = buildTurns(events);
   assert.equal(turn.prompt, 'fix it');
   assert.equal(turn.status, 'done');
-  assert.deepEqual(turn.items.map((item) => item.type), ['thinking', 'tool', 'text']);
+  assert.deepEqual(
+    turn.items.map((item) => item.type),
+    ['thinking', 'tool', 'text'],
+  );
   const tool = turn.items[1] as ToolCall;
   assert.equal(tool.status, 'ok');
   assert.equal(tool.endedAt, t(3));
