@@ -1,3 +1,4 @@
+import { openUrl } from '@tauri-apps/plugin-opener';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker?worker';
 import cssWorker from 'monaco-editor/language/css/css.worker?worker';
@@ -5,11 +6,9 @@ import htmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import jsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 
-import { openUrl } from '@tauri-apps/plugin-opener';
-
-import { ChangedFile, gitBlameLine, githubUrl, gitHeadFile, readText, writeText } from './api.ts';
+import { type ChangedFile, gitBlameLine, gitHeadFile, githubUrl, readText, writeText } from './api.ts';
 import { escapeHtml } from './bar.ts';
-import { Config } from './config.ts';
+import type { Config } from './config.ts';
 import { shortenHome, timeAgo } from './format.ts';
 import { MONACO_THEME_NAME, registerMonacoTheme } from './theme.ts';
 import { storage } from './ui.ts';
@@ -76,7 +75,9 @@ export class EditorPanel {
     const next = this.headerButton('bi-chevron-down', 'Next changed file (⌘⇧])', () => this.step(1));
     this.layoutButton = this.headerButton('', '', () => this.toggleDiffLayout());
     this.diffButtons = [prev, next, this.layoutButton];
-    const note = this.headerButton('bi-chat-left-text', 'Note for Claude on this line (⌘⇧N)', () => this.noteForClaude());
+    const note = this.headerButton('bi-chat-left-text', 'Note for Claude on this line (⌘⇧N)', () =>
+      this.noteForClaude(),
+    );
     const github = this.headerButton('bi-github', 'Open this line on GitHub', () => void this.openOnGithub());
     const close = this.headerButton('bi-x-lg', 'Close (⌘W)', () => this.close());
     header.append(this.title, ...this.diffButtons, note, github, close);
@@ -272,7 +273,9 @@ export class EditorPanel {
     this.disposeDocument();
     const model = monaco.editor.createModel(text, undefined, monaco.Uri.file(path));
     const original =
-      originalText === null ? null : monaco.editor.createModel(originalText, undefined, monaco.Uri.parse(`head:${path}`));
+      originalText === null
+        ? null
+        : monaco.editor.createModel(originalText, undefined, monaco.Uri.parse(`head:${path}`));
     this.doc = { path, model, original, readOnly, savedVersion: model.getAlternativeVersionId() };
     model.onDidChangeContent(() => {
       this.blame = '';

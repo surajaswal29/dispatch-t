@@ -64,7 +64,9 @@ pub fn read_text(path: String) -> Result<String, String> {
         return Err("File is larger than 5 MB".into());
     }
     let mut bytes = Vec::new();
-    file.take(MAX_TEXT_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    file.take(MAX_TEXT_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     if bytes.iter().take(8000).any(|b| *b == 0) {
         return Err("Binary file".into());
     }
@@ -130,12 +132,18 @@ fn parse_permission(text: &str) -> Option<PendingTool> {
 #[tauri::command]
 pub fn claude_panes() -> HashMap<u32, ClaudePane> {
     let mut panes: HashMap<u32, ClaudePane> = HashMap::new();
-    let Ok(dir) = fs::read_dir(state_dir()) else { return panes };
+    let Ok(dir) = fs::read_dir(state_dir()) else {
+        return panes;
+    };
     for entry in dir.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some((id, ext)) = name.split_once('.') else { continue };
+        let Some((id, ext)) = name.split_once('.') else {
+            continue;
+        };
         let Ok(id) = id.parse::<u32>() else { continue };
-        let Ok(text) = fs::read_to_string(entry.path()) else { continue };
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
         let pane = panes.entry(id).or_default();
         match ext {
             "status.json" => pane.status = serde_json::from_str(&text).ok(),
@@ -155,8 +163,16 @@ pub fn claude_panes() -> HashMap<u32, ClaudePane> {
 /// Copies text with `pbcopy`; the web clipboard API refuses writes that come from a native menu click.
 #[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
-    let mut child = Command::new("pbcopy").stdin(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    child.stdin.take().ok_or("no stdin")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    let mut child = Command::new("pbcopy")
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    child
+        .stdin
+        .take()
+        .ok_or("no stdin")?
+        .write_all(text.as_bytes())
+        .map_err(|e| e.to_string())?;
     child.wait().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -170,7 +186,10 @@ mod tests {
     fn permission_request_keeps_the_whole_command_and_caps_it() {
         let input = json!({"tool_name":"Bash","tool_input":{"command":"echo ok\nrm -rf ~","description":"d"}});
         let pending = parse_permission(&input.to_string()).unwrap();
-        assert_eq!((pending.name.as_str(), pending.summary.as_str()), ("Bash", "echo ok\nrm -rf ~"));
+        assert_eq!(
+            (pending.name.as_str(), pending.summary.as_str()),
+            ("Bash", "echo ok\nrm -rf ~")
+        );
 
         let long = json!({"tool_name":"Bash","tool_input":{"command":"x".repeat(PERMISSION_MAX_CHARS + 5)}});
         let summary = parse_permission(&long.to_string()).unwrap().summary;

@@ -59,8 +59,14 @@ pub struct PrInfo {
 }
 
 fn run(program: &str, cwd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(program).args(args).current_dir(cwd).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// `--no-optional-locks` keeps background `git status` from taking `index.lock`, which would
@@ -73,7 +79,11 @@ fn git(cwd: &str, args: &[&str]) -> Option<String> {
 
 /// Like `git`, but returns git's own message on failure so the page can show why.
 fn git_checked(cwd: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git").args(args).current_dir(cwd).output().map_err(|e| e.to_string())?;
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -83,7 +93,9 @@ fn git_checked(cwd: &str, args: &[&str]) -> Result<String, String> {
 
 /// Worktree paths from `git worktree list --porcelain`; git always lists the main one first.
 fn parse_worktrees(out: &str) -> Vec<&str> {
-    out.lines().filter_map(|line| line.strip_prefix("worktree ")).collect()
+    out.lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .collect()
 }
 
 /// `<main repo>-<branch>` beside the main repo, matching the `speechcake-4` style of folders.
@@ -98,7 +110,11 @@ fn worktree_dir(main: &str, branch: &str) -> PathBuf {
 fn env_files(out: &str) -> Vec<&str> {
     out.split('\0')
         .filter(|path| !path.is_empty() && !path.ends_with('/'))
-        .filter(|path| path.rsplit('/').next().is_some_and(|name| name.starts_with(".env")))
+        .filter(|path| {
+            path.rsplit('/')
+                .next()
+                .is_some_and(|name| name.starts_with(".env"))
+        })
         .collect()
 }
 
@@ -107,7 +123,11 @@ fn parse_blame(out: &str) -> Option<BlameLine> {
     let mut lines = out.lines();
     let hash = lines.next()?.split(' ').next()?;
     let mut line = BlameLine {
-        hash: if hash.bytes().all(|b| b == b'0') { String::new() } else { hash.chars().take(7).collect() },
+        hash: if hash.bytes().all(|b| b == b'0') {
+            String::new()
+        } else {
+            hash.chars().take(7).collect()
+        },
         author: String::new(),
         time: 0,
         summary: String::new(),
@@ -127,8 +147,14 @@ fn parse_blame(out: &str) -> Option<BlameLine> {
 /// The repo root containing `path` and `path` relative to it.
 fn repo_relative(path: &str) -> Option<(String, String)> {
     let dir = Path::new(path).parent()?.to_str()?;
-    let root = git(dir, &["rev-parse", "--show-toplevel"])?.trim().to_string();
-    let relative = Path::new(path).strip_prefix(&root).ok()?.to_str()?.to_string();
+    let root = git(dir, &["rev-parse", "--show-toplevel"])?
+        .trim()
+        .to_string();
+    let relative = Path::new(path)
+        .strip_prefix(&root)
+        .ok()?
+        .to_str()?
+        .to_string();
     Some((root, relative))
 }
 
@@ -159,7 +185,12 @@ fn parse_porcelain(out: &str) -> Vec<ChangedFile> {
         if status.contains('R') || status.contains('C') {
             entries.next();
         }
-        files.push(ChangedFile { path: entry[3..].to_string(), status, added: 0, removed: 0 });
+        files.push(ChangedFile {
+            path: entry[3..].to_string(),
+            status,
+            added: 0,
+            removed: 0,
+        });
     }
     files
 }
@@ -169,9 +200,15 @@ fn summarize_checks(rollup: &Value) -> String {
     let checks = rollup.as_array().map(Vec::as_slice).unwrap_or_default();
     let mut pending = false;
     for check in checks {
-        let result = check["conclusion"].as_str().filter(|c| !c.is_empty()).or(check["state"].as_str());
+        let result = check["conclusion"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+            .or(check["state"].as_str());
         match result {
-            Some("FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE") => {
+            Some(
+                "FAILURE" | "ERROR" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED"
+                | "STARTUP_FAILURE",
+            ) => {
                 return "fail".into();
             }
             Some("SUCCESS" | "NEUTRAL" | "SKIPPED") => {}
@@ -199,14 +236,19 @@ fn parse_pr(json: &str) -> Option<PrInfo> {
 }
 
 fn parse_pr_list(json: &str) -> Vec<PrSummary> {
-    let Ok(Value::Array(prs)) = serde_json::from_str::<Value>(json) else { return Vec::new() };
+    let Ok(Value::Array(prs)) = serde_json::from_str::<Value>(json) else {
+        return Vec::new();
+    };
     prs.iter()
         .filter_map(|pr| {
             Some(PrSummary {
                 number: pr["number"].as_u64()?,
                 title: pr["title"].as_str().unwrap_or_default().to_string(),
                 branch: pr["headRefName"].as_str().unwrap_or_default().to_string(),
-                author: pr["author"]["login"].as_str().unwrap_or_default().to_string(),
+                author: pr["author"]["login"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
             })
         })
         .collect()
@@ -214,19 +256,31 @@ fn parse_pr_list(json: &str) -> Vec<PrSummary> {
 
 #[tauri::command]
 pub async fn git_info(cwd: String) -> Option<GitInfo> {
-    let root = git(&cwd, &["rev-parse", "--show-toplevel"])?.trim().to_string();
+    let root = git(&cwd, &["rev-parse", "--show-toplevel"])?
+        .trim()
+        .to_string();
     let branch = git(&root, &["branch", "--show-current"])
         .map(|b| b.trim().to_string())
         .filter(|b| !b.is_empty())
         .or_else(|| git(&root, &["rev-parse", "--short", "HEAD"]).map(|h| h.trim().to_string()))
         .unwrap_or_default();
     let counts = parse_numstat(&git(&root, &["diff", "HEAD", "--numstat"]).unwrap_or_default());
-    let (added, removed) = counts.values().fold((0, 0), |(a, r), (fa, fr)| (a + fa, r + fr));
-    let mut files = parse_porcelain(&git(&root, &["status", "--porcelain=v1", "-z", "-uall"]).unwrap_or_default());
+    let (added, removed) = counts
+        .values()
+        .fold((0, 0), |(a, r), (fa, fr)| (a + fa, r + fr));
+    let mut files = parse_porcelain(
+        &git(&root, &["status", "--porcelain=v1", "-z", "-uall"]).unwrap_or_default(),
+    );
     for file in &mut files {
         (file.added, file.removed) = counts.get(&file.path).copied().unwrap_or_default();
     }
-    Some(GitInfo { root, branch, added, removed, files })
+    Some(GitInfo {
+        root,
+        branch,
+        added,
+        removed,
+        files,
+    })
 }
 
 #[tauri::command]
@@ -239,7 +293,14 @@ pub async fn pr_info(cwd: String) -> Option<PrInfo> {
 #[tauri::command]
 pub async fn pr_list(cwd: String) -> Result<Vec<PrSummary>, String> {
     let out = Command::new("gh")
-        .args(["pr", "list", "--limit", "100", "--json", "number,title,headRefName,author"])
+        .args([
+            "pr",
+            "list",
+            "--limit",
+            "100",
+            "--json",
+            "number,title,headRefName,author",
+        ])
         .current_dir(&cwd)
         .output()
         .map_err(|e| e.to_string())?;
@@ -252,16 +313,40 @@ pub async fn pr_list(cwd: String) -> Result<Vec<PrSummary>, String> {
 /// Local branches, most recently committed first, for the branch picker.
 #[tauri::command]
 pub async fn git_branches(root: String) -> Vec<String> {
-    let out = git(&root, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"]);
-    out.unwrap_or_default().lines().map(str::to_string).collect()
+    let out = git(
+        &root,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)",
+            "refs/heads",
+        ],
+    );
+    out.unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 /// Every tracked and untracked file in the repo, relative to its root, skipping ignored files.
 /// Feeds quick-open; much faster than walking the folder and it already honours `.gitignore`.
 #[tauri::command]
 pub async fn list_files(root: String) -> Vec<String> {
-    let out = git(&root, &["ls-files", "--cached", "--others", "--exclude-standard", "-z"]).unwrap_or_default();
-    out.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect()
+    let out = git(
+        &root,
+        &[
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+    )
+    .unwrap_or_default();
+    out.split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// File content at HEAD, or empty for a file that is new since HEAD.
@@ -275,7 +360,10 @@ pub async fn git_head_file(root: String, path: String) -> String {
 pub async fn git_blame_line(path: String, line: u32) -> Option<BlameLine> {
     let (root, relative) = repo_relative(&path)?;
     let range = format!("{line},{line}");
-    parse_blame(&git(&root, &["blame", "--porcelain", "-L", &range, "--", &relative])?)
+    parse_blame(&git(
+        &root,
+        &["blame", "--porcelain", "-L", &range, "--", &relative],
+    )?)
 }
 
 /// GitHub URL for `path` at `line` on the current branch, from `gh browse`.
@@ -284,11 +372,17 @@ pub async fn github_url(path: String, line: u32) -> Result<String, String> {
     let (root, relative) = repo_relative(&path).ok_or("not in a git repo")?;
     let target = format!("{relative}:{line}");
     let mut args = vec!["browse", target.as_str(), "--no-browser"];
-    let branch = git(&root, &["branch", "--show-current"]).map(|b| b.trim().to_string()).unwrap_or_default();
+    let branch = git(&root, &["branch", "--show-current"])
+        .map(|b| b.trim().to_string())
+        .unwrap_or_default();
     if !branch.is_empty() {
         args.extend(["--branch", branch.as_str()]);
     }
-    let out = Command::new("gh").args(&args).current_dir(&root).output().map_err(|e| e.to_string())?;
+    let out = Command::new("gh")
+        .args(&args)
+        .current_dir(&root)
+        .output()
+        .map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -301,12 +395,26 @@ pub async fn github_url(path: String, line: u32) -> Result<String, String> {
 #[tauri::command]
 pub async fn git_worktree_add(root: String, branch: String) -> Result<NewWorktree, String> {
     let list = git_checked(&root, &["worktree", "list", "--porcelain"])?;
-    let main = parse_worktrees(&list).first().copied().ok_or("no worktrees found")?.to_string();
+    let main = parse_worktrees(&list)
+        .first()
+        .copied()
+        .ok_or("no worktrees found")?
+        .to_string();
     let dir = worktree_dir(&main, &branch);
     let path = dir.to_string_lossy().into_owned();
     git_checked(&root, &["worktree", "add", "-b", &branch, &path])?;
 
-    let ignored = git(&root, &["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]);
+    let ignored = git(
+        &root,
+        &[
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ],
+    );
     for file in env_files(&ignored.unwrap_or_default()) {
         let target = dir.join(file);
         if let Some(parent) = target.parent() {
@@ -316,7 +424,10 @@ pub async fn git_worktree_add(root: String, branch: String) -> Result<NewWorktre
     }
 
     let count = parse_worktrees(&git_checked(&root, &["worktree", "list", "--porcelain"])?).len();
-    Ok(NewWorktree { path, port: BASE_PORT + count.saturating_sub(1) as u16 })
+    Ok(NewWorktree {
+        path,
+        port: BASE_PORT + count.saturating_sub(1) as u16,
+    })
 }
 
 #[cfg(test)]
@@ -336,7 +447,10 @@ mod tests {
     #[test]
     fn porcelain_handles_renames_and_spaces() {
         let out = " M src/a.ts\0R  new name.ts\0a\0?? notes.md\0";
-        let paths: Vec<_> = parse_porcelain(out).into_iter().map(|f| (f.status, f.path)).collect();
+        let paths: Vec<_> = parse_porcelain(out)
+            .into_iter()
+            .map(|f| (f.status, f.path))
+            .collect();
         assert_eq!(
             paths,
             vec![
@@ -354,7 +468,10 @@ mod tests {
         let failed = json!({"state": "FAILURE"});
         assert_eq!(summarize_checks(&json!([pass, running, failed])), "fail");
         assert_eq!(summarize_checks(&json!([pass, running])), "pending");
-        assert_eq!(summarize_checks(&json!([pass, {"conclusion": "SKIPPED"}])), "pass");
+        assert_eq!(
+            summarize_checks(&json!([pass, {"conclusion": "SKIPPED"}])),
+            "pass"
+        );
         assert_eq!(summarize_checks(&json!([])), "");
         assert_eq!(summarize_checks(&Value::Null), "");
     }
@@ -367,22 +484,38 @@ mod tests {
 
     #[test]
     fn new_worktree_sits_next_to_the_main_repo() {
-        assert_eq!(worktree_dir("/w/app", "feat/login"), PathBuf::from("/w/app-feat-login"));
+        assert_eq!(
+            worktree_dir("/w/app", "feat/login"),
+            PathBuf::from("/w/app-feat-login")
+        );
     }
 
     #[test]
     fn env_files_skip_ignored_folders_and_other_files() {
-        let out = ".env\0client/.env.local\0node_modules/\0.envrc-dir/\0dist/app.js\0server/env.ts\0";
+        let out =
+            ".env\0client/.env.local\0node_modules/\0.envrc-dir/\0dist/app.js\0server/env.ts\0";
         assert_eq!(env_files(out), vec![".env", "client/.env.local"]);
     }
 
     #[test]
     fn blame_reads_porcelain_and_marks_uncommitted_lines() {
-        let out = "a1b2c3d4e5f6 12 12 1\nauthor Ada\nauthor-time 1700000000\nsummary Fix tabs\n\tcode\n";
+        let out =
+            "a1b2c3d4e5f6 12 12 1\nauthor Ada\nauthor-time 1700000000\nsummary Fix tabs\n\tcode\n";
         let line = parse_blame(out).unwrap();
-        assert_eq!((line.hash.as_str(), line.author.as_str(), line.time, line.summary.as_str()), ("a1b2c3d", "Ada", 1700000000, "Fix tabs"));
+        assert_eq!(
+            (
+                line.hash.as_str(),
+                line.author.as_str(),
+                line.time,
+                line.summary.as_str()
+            ),
+            ("a1b2c3d", "Ada", 1700000000, "Fix tabs")
+        );
         let uncommitted = "0000000000000000 3 3 1\nauthor Not Committed Yet\nauthor-time 1700000001\nsummary Version of a.ts from a.ts\n";
-        assert_eq!(parse_blame(uncommitted).map(|l| l.hash), Some(String::new()));
+        assert_eq!(
+            parse_blame(uncommitted).map(|l| l.hash),
+            Some(String::new())
+        );
         assert!(parse_blame("").is_none());
     }
 
@@ -391,15 +524,25 @@ mod tests {
         let out = r#"[{"number":12,"title":"Fix","headRefName":"fix/a","author":{"login":"ada"}}]"#;
         assert_eq!(
             parse_pr_list(out),
-            vec![PrSummary { number: 12, title: "Fix".into(), branch: "fix/a".into(), author: "ada".into() }]
+            vec![PrSummary {
+                number: 12,
+                title: "Fix".into(),
+                branch: "fix/a".into(),
+                author: "ada".into()
+            }]
         );
         assert_eq!(parse_pr_list("not json"), vec![]);
     }
 
     #[test]
     fn pr_parses_gh_output() {
-        let pr = parse_pr(r#"{"number":7528,"title":"t","url":"u","state":"OPEN","reviewDecision":"","statusCheckRollup":[]}"#);
-        assert_eq!(pr.map(|p| (p.number, p.state, p.checks)), Some((7528, "OPEN".into(), String::new())));
+        let pr = parse_pr(
+            r#"{"number":7528,"title":"t","url":"u","state":"OPEN","reviewDecision":"","statusCheckRollup":[]}"#,
+        );
+        assert_eq!(
+            pr.map(|p| (p.number, p.state, p.checks)),
+            Some((7528, "OPEN".into(), String::new()))
+        );
         assert_eq!(parse_pr("no pull requests found"), None);
     }
 }

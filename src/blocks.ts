@@ -141,7 +141,11 @@ export class CommandBlocks {
   private drawHead(head: IMarker, status: string, lines: number, output: IMarker, end: IMarker): void {
     const long = lines > LONG_OUTPUT_LINES;
     const width = status.length + (long ? `${lines} lines  Copy  Open  `.length : 0) + 2;
-    const decoration = this.term.registerDecoration({ marker: head, anchor: 'right', width: Math.min(width, this.term.cols) });
+    const decoration = this.term.registerDecoration({
+      marker: head,
+      anchor: 'right',
+      width: Math.min(width, this.term.cols),
+    });
     decoration?.onRender((element) => {
       if (element.childElementCount) return;
       element.classList.add('block-head');

@@ -72,12 +72,22 @@ export function buildTurns(events: TranscriptEvent[]): Turn[] {
       case 'text':
       case 'thinking': {
         const turn = current(event.at);
-        turn.items.push(event.kind === 'text' ? { type: 'text', text: event.text } : { type: 'thinking', ms: event.ms });
+        turn.items.push(
+          event.kind === 'text' ? { type: 'text', text: event.text } : { type: 'thinking', ms: event.ms },
+        );
         if (turn.status === 'done') turn.status = 'running';
         break;
       }
       case 'tool_start': {
-        const tool: ToolCall = { type: 'tool', id: event.id, name: event.name, summary: event.summary, status: 'running', output: '', startedAt: event.at };
+        const tool: ToolCall = {
+          type: 'tool',
+          id: event.id,
+          name: event.name,
+          summary: event.summary,
+          status: 'running',
+          output: '',
+          startedAt: event.at,
+        };
         tools.set(event.id, tool);
         const turn = current(event.at);
         turn.items.push(tool);
@@ -100,7 +110,8 @@ export function buildTurns(events: TranscriptEvent[]): Turn[] {
       case 'interrupted': {
         const turn = current(event.at);
         turn.status = 'interrupted';
-        for (const item of turn.items) if (item.type === 'tool' && item.status === 'running') item.status = 'interrupted';
+        for (const item of turn.items)
+          if (item.type === 'tool' && item.status === 'running') item.status = 'interrupted';
         break;
       }
       case 'turn_end':

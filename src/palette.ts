@@ -17,7 +17,9 @@ interface Result {
 const MAX_RESULTS = 50;
 
 function highlight(text: string, positions: Set<number>): string {
-  return [...text].map((char, i) => (positions.has(i) ? `<mark>${escapeHtml(char)}</mark>` : escapeHtml(char))).join('');
+  return [...text]
+    .map((char, i) => (positions.has(i) ? `<mark>${escapeHtml(char)}</mark>` : escapeHtml(char)))
+    .join('');
 }
 
 /** Fuzzy picker for quick-open and the command list: type to filter, arrows to move, Enter to run. */

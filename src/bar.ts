@@ -1,6 +1,6 @@
-import { ClaudeState, PrInfo } from './api.ts';
+import type { ClaudeState, PrInfo } from './api.ts';
 import { cacheMinutesLeft, escapeHtml, formatCost, levelClass, shortenHome } from './format.ts';
-import { TermPane } from './pane.ts';
+import type { TermPane } from './pane.ts';
 
 const CHECK_ICONS: Record<PrInfo['checks'], string> = { '': '', pass: '✓', pending: '●', fail: '✗' };
 const REVIEW_LABELS: Record<string, string> = {
@@ -35,7 +35,9 @@ export function renderBar(pane: TermPane, home: string, nowSeconds: number): str
   const { git, pr } = pane;
   if (git?.branch) left.push(item('branch', `⎇ ${escapeHtml(git.branch)}`));
   if (git?.files.length) {
-    left.push(item('diff', `${git.files.length} · <b class="add">+${git.added}</b> <b class="del">−${git.removed}</b>`));
+    left.push(
+      item('diff', `${git.files.length} · <b class="add">+${git.added}</b> <b class="del">−${git.removed}</b>`),
+    );
   }
   if (pr) left.push(prItem(pr));
   if (pane.showingChat || pane.claude || pane.sessionId) {
@@ -56,7 +58,11 @@ export function renderBar(pane: TermPane, home: string, nowSeconds: number): str
     right.push(
       cacheLeft === null
         ? item('cache cold', 'cache cold', 'Next message rebuilds the prompt cache')
-        : item(`cache ${cacheLeft <= 5 ? 'warn' : ''}`, `cache ${cacheLeft}m`, 'Minutes until the prompt cache expires'),
+        : item(
+            `cache ${cacheLeft <= 5 ? 'warn' : ''}`,
+            `cache ${cacheLeft}m`,
+            'Minutes until the prompt cache expires',
+          ),
     );
   }
   const state = pane.claude?.state;

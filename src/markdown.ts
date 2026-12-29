@@ -23,7 +23,8 @@ const marked = new Marked({
       const inner = this.parser.parseInline(tokens);
       return SAFE_URL.test(href) ? linkHtml(href, inner) : inner;
     },
-    image: ({ href, text }: Tokens.Image) => (SAFE_URL.test(href) ? linkHtml(href, escapeHtml(text || href)) : escapeHtml(text)),
+    image: ({ href, text }: Tokens.Image) =>
+      SAFE_URL.test(href) ? linkHtml(href, escapeHtml(text || href)) : escapeHtml(text),
     code({ text, lang }: Tokens.Code) {
       const language = lang && LANGUAGE.test(lang) ? lang : '';
       return `<pre data-lang="${language}"><code>${escapeHtml(text)}</code></pre>`;

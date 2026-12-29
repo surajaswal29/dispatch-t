@@ -17,7 +17,12 @@ const TOOL_ICONS: Record<string, string> = {
   WebSearch: 'bi-globe',
   TodoWrite: 'bi-list-check',
 };
-const TOOL_STATES: Record<ToolCall['status'], string> = { running: 'running', ok: '', error: 'failed', interrupted: 'interrupted' };
+const TOOL_STATES: Record<ToolCall['status'], string> = {
+  running: 'running',
+  ok: '',
+  error: 'failed',
+  interrupted: 'interrupted',
+};
 const TURN_STATES: Record<Turn['status'], string> = { running: 'Working', done: '', interrupted: 'Interrupted' };
 /** Answers longer than this start folded, with a "Show more" button. */
 const LONG_TEXT_CHARS = 2500;
@@ -45,7 +50,9 @@ function renderDiff(lines: string[]): string {
 function renderTool(tool: ToolCall, isOpen: (key: string) => boolean): string {
   const { change } = tool;
   const duration = tool.endedAt ? durationLabel(tool.startedAt, tool.endedAt) : '';
-  const stats = change ? `<span class="tool-diff"><b class="add">+${change.added}</b> <b class="del">−${change.removed}</b></span>` : '';
+  const stats = change
+    ? `<span class="tool-diff"><b class="add">+${change.added}</b> <b class="del">−${change.removed}</b></span>`
+    : '';
   const actions = change
     ? `<div class="tool-actions"><button type="button" data-open-path="${escapeHtml(change.path)}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Open file</button></div>${renderDiff(change.lines)}`
     : '';
@@ -74,7 +81,9 @@ function renderItem(item: TurnItem, key: string, isOpen: (key: string) => boolea
  */
 export function renderTurn(turn: Turn, isOpen: (key: string) => boolean): string {
   const tools = turn.items.filter((item) => item.type === 'tool').length;
-  const meta = [tools ? `${tools} tool${tools === 1 ? '' : 's'}` : '', TURN_STATES[turn.status]].filter(Boolean).join(' · ');
+  const meta = [tools ? `${tools} tool${tools === 1 ? '' : 's'}` : '', TURN_STATES[turn.status]]
+    .filter(Boolean)
+    .join(' · ');
   const items = turn.items.map((item, index) => renderItem(item, `text:${turn.id}:${index}`, isOpen)).join('');
   return `<details class="turn turn-${turn.status}" data-key="turn:${turn.id}"${openAttr(isOpen(`turn:${turn.id}`))}>
     <summary class="turn-head"><span class="turn-dot"></span><span class="turn-prompt">${turn.prompt ? escapeHtml(turn.prompt) : '<em>Earlier in this session</em>'}</span><span class="turn-meta">${meta}</span></summary>
@@ -84,7 +93,9 @@ export function renderTurn(turn: Turn, isOpen: (key: string) => boolean): string
 
 /** Everything a search should match in a turn. */
 export function turnText(turn: Turn): string {
-  const parts = turn.items.map((item) => (item.type === 'text' ? item.text : item.type === 'tool' ? `${item.name} ${item.summary}` : ''));
+  const parts = turn.items.map((item) =>
+    item.type === 'text' ? item.text : item.type === 'tool' ? `${item.name} ${item.summary}` : '',
+  );
   return [turn.prompt, ...parts].join('\n');
 }
 

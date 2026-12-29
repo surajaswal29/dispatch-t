@@ -3,13 +3,13 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
-import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
+import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 
-import { ClaudePane, GitInfo, PrInfo, ptyKill, ptyResize, ptySpawn, ptyWrite } from './api.ts';
+import { type ClaudePane, type GitInfo, type PrInfo, ptyKill, ptyResize, ptySpawn, ptyWrite } from './api.ts';
 import { CommandBlocks, parseCommandMark } from './blocks.ts';
-import { Config } from './config.ts';
+import type { Config } from './config.ts';
 import { findPathLinks, parseOsc7, wheelReports } from './format.ts';
 import { TERMINAL_THEME } from './theme.ts';
 
@@ -151,7 +151,9 @@ export class TermPane {
 
   /** Bracketed paste keeps a multi-line prompt as one message; without it, new lines become Option+Enter. */
   submitPrompt(text: string): void {
-    this.write(this.term.modes.bracketedPasteMode ? `\x1b[200~${text}\x1b[201~` : text.replace(/\n/g, NEWLINE_IN_PROMPT));
+    this.write(
+      this.term.modes.bracketedPasteMode ? `\x1b[200~${text}\x1b[201~` : text.replace(/\n/g, NEWLINE_IN_PROMPT),
+    );
     setTimeout(() => this.write('\r'), SUBMIT_DELAY_MS);
   }
 
@@ -228,7 +230,8 @@ export class TermPane {
    */
   private handleWheel(event: WheelEvent): boolean {
     const mouse = this.term.modes.mouseTrackingMode;
-    if (this.term.buffer.active.type !== 'alternate' || mouse === 'x10' || event.shiftKey || event.deltaY === 0) return true;
+    if (this.term.buffer.active.type !== 'alternate' || mouse === 'x10' || event.shiftKey || event.deltaY === 0)
+      return true;
     event.preventDefault();
     const screen = this.termView.querySelector('.xterm-screen')!.getBoundingClientRect();
     const cellHeight = screen.height / this.term.rows;
@@ -242,7 +245,14 @@ export class TermPane {
     } else {
       const col = Math.floor((event.clientX - screen.left) / (screen.width / this.term.cols)) + 1;
       const row = Math.floor((event.clientY - screen.top) / cellHeight) + 1;
-      this.write(wheelReports(lines, Math.min(Math.max(col, 1), this.term.cols), Math.min(Math.max(row, 1), this.term.rows), this.sgrMouse));
+      this.write(
+        wheelReports(
+          lines,
+          Math.min(Math.max(col, 1), this.term.cols),
+          Math.min(Math.max(row, 1), this.term.rows),
+          this.sgrMouse,
+        ),
+      );
     }
     return false;
   }

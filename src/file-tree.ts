@@ -2,7 +2,7 @@ import 'wunderbaum/dist/wunderbaum.css';
 
 import { Wunderbaum } from 'wunderbaum';
 
-import { ChangedFile, readDir } from './api.ts';
+import { type ChangedFile, readDir } from './api.ts';
 import { iconUrl } from './file-icons.ts';
 
 export interface TreeHandlers {
@@ -73,7 +73,11 @@ export class FileTree {
     this.statusByPath = new Map(files.map((f) => [`${gitRoot}/${f.path}`, f.status.replace('??', 'U').charAt(0)]));
     this.changedDirs = new Set();
     for (const path of this.statusByPath.keys()) {
-      for (let dir = path.slice(0, path.lastIndexOf('/')); dir.length > (gitRoot?.length ?? 0); dir = dir.slice(0, dir.lastIndexOf('/'))) {
+      for (
+        let dir = path.slice(0, path.lastIndexOf('/'));
+        dir.length > (gitRoot?.length ?? 0);
+        dir = dir.slice(0, dir.lastIndexOf('/'))
+      ) {
         this.changedDirs.add(dir);
       }
     }

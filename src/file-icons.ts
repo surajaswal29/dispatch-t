@@ -1,6 +1,6 @@
 import manifestJson from 'material-icon-theme/dist/material-icons.json';
 
-import { IconManifest, resolveIconName } from './format.ts';
+import { type IconManifest, resolveIconName } from './format.ts';
 
 const manifest = manifestJson as unknown as IconManifest & { iconDefinitions: Record<string, { iconPath: string }> };
 

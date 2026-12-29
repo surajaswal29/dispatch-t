@@ -16,11 +16,11 @@ import {
   gitInfo,
   gitWorktreeAdd,
   listFiles,
+  type PrInfo,
   prInfo,
-  PrInfo,
   prList,
   ptyReset,
-  TranscriptMessage,
+  type TranscriptMessage,
   transcriptFind,
   transcriptUnwatch,
   transcriptWatch,
@@ -28,13 +28,13 @@ import {
 import { renderBar, renderQueue, STATE_LABELS } from './bar.ts';
 import { loadConfig } from './config.ts';
 import { ConversationView } from './conversation.ts';
-import { pendingTool, TranscriptEvent } from './conversation-model.ts';
+import { pendingTool, type TranscriptEvent } from './conversation-model.ts';
 import { EditorPanel } from './editor.ts';
 import { FileTree } from './file-tree.ts';
 import { parseLayout, quotePaths, resolvePathCandidates, TAB_COLORS } from './format.ts';
-import { MenuEntry, showMenu } from './menus.ts';
-import { Palette, PaletteItem } from './palette.ts';
-import { TermPane } from './pane.ts';
+import { type MenuEntry, showMenu } from './menus.ts';
+import { Palette, type PaletteItem } from './palette.ts';
+import type { TermPane } from './pane.ts';
 import { bindSettings } from './settings.ts';
 import { lineCounts, renderApprovals, renderChanges, renderSessions, renderUsage } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
@@ -77,7 +77,10 @@ async function main(): Promise<void> {
   const appWindow = getCurrentWindow();
   const canNotify = (await isPermissionGranted()) || (await requestPermission()) === 'granted';
 
-  const editor = new EditorPanel(byId('editor'), config, home, { onStepChange: stepChangedFile, onNote: noteForClaude });
+  const editor = new EditorPanel(byId('editor'), config, home, {
+    onStepChange: stepChangedFile,
+    onNote: noteForClaude,
+  });
   const palette = new Palette(byId('palette') as HTMLDialogElement, () => workspace.activePane?.focus());
   const tree = new FileTree(byId('tree') as HTMLDivElement, {
     open: (path) => void editor.openFile(path),
@@ -212,8 +215,17 @@ async function main(): Promise<void> {
       pane.sessionId = pane.claude?.status?.session_id ?? pane.sessionId;
       const after = pane.claude?.state ?? null;
       if (after === 'done' && before !== 'done' && pane.queuedPrompt) sendQueuedPrompt(pane);
-      if (canNotify && config.notifyClaude && after !== before && (after === 'needs_you' || after === 'done') && !isWatching(pane)) {
-        sendNotification({ title: `${pane.label}: ${STATE_LABELS[after]}`, body: pane.claude?.status?.session_name ?? 'Claude Code' });
+      if (
+        canNotify &&
+        config.notifyClaude &&
+        after !== before &&
+        (after === 'needs_you' || after === 'done') &&
+        !isWatching(pane)
+      ) {
+        sendNotification({
+          title: `${pane.label}: ${STATE_LABELS[after]}`,
+          body: pane.claude?.status?.session_name ?? 'Claude Code',
+        });
       }
     }
     const waiting = workspace.panes.filter((p) => p.claude?.state === 'needs_you').length;
@@ -250,12 +262,17 @@ async function main(): Promise<void> {
   function queuePrompt(): void {
     const pane = workspace.activePane;
     if (!pane?.claude?.state) return showToast('Start claude in this pane first.');
-    palette.ask('Prompt to send when Claude is done…', 'Enter queue · empty Enter clears', (text) => {
-      pane.queuedPrompt = text.trim() || null;
-      if (pane.queuedPrompt && pane.claude?.state && !pane.isClaudeBusy) sendQueuedPrompt(pane);
-      render();
-      pane.focus();
-    }, pane.queuedPrompt ?? '');
+    palette.ask(
+      'Prompt to send when Claude is done…',
+      'Enter queue · empty Enter clears',
+      (text) => {
+        pane.queuedPrompt = text.trim() || null;
+        if (pane.queuedPrompt && pane.claude?.state && !pane.isClaudeBusy) sendQueuedPrompt(pane);
+        render();
+        pane.focus();
+      },
+      pane.queuedPrompt ?? '',
+    );
   }
 
   function newWorktreeTab(): void {
@@ -299,11 +316,15 @@ async function main(): Promise<void> {
     const git = workspace.activePane?.git;
     if (!git) return showToast('Focus a pane inside a git repo first.');
     const branches = await gitBranches(git.root);
-    palette.open('Switch to branch…', 'Enter runs git switch', branches.map((branch) => ({
-      label: branch,
-      detail: branch === git.branch ? 'current' : undefined,
-      run: () => runInShell(`git switch ${quotePaths([branch])}`),
-    })));
+    palette.open(
+      'Switch to branch…',
+      'Enter runs git switch',
+      branches.map((branch) => ({
+        label: branch,
+        detail: branch === git.branch ? 'current' : undefined,
+        run: () => runInShell(`git switch ${quotePaths([branch])}`),
+      })),
+    );
   }
 
   async function checkoutPr(): Promise<void> {
@@ -312,18 +333,24 @@ async function main(): Promise<void> {
     showToast('Loading pull requests…');
     const prs = await prList(cwd).catch((error: unknown) => (showToast(`gh pr list failed: ${error}`), null));
     if (!prs) return;
-    palette.open('Check out pull request…', 'Enter runs gh pr checkout', prs.map((pr) => ({
-      label: `#${pr.number} ${pr.title}`,
-      detail: `${pr.branch} · ${pr.author}`,
-      run: () => runInShell(`gh pr checkout ${pr.number}`),
-    })));
+    palette.open(
+      'Check out pull request…',
+      'Enter runs gh pr checkout',
+      prs.map((pr) => ({
+        label: `#${pr.number} ${pr.title}`,
+        detail: `${pr.branch} · ${pr.author}`,
+        run: () => runInShell(`gh pr checkout ${pr.number}`),
+      })),
+    );
   }
 
   // @step - 2 git and PR info for the panes on screen
   async function refreshGit(): Promise<void> {
     const panes = workspace.visiblePanes;
     const cwds = [...new Set(panes.map((p) => p.cwd))];
-    const infos = new Map(await Promise.all(cwds.map(async (cwd) => [cwd, await gitInfo(cwd).catch(() => null)] as const)));
+    const infos = new Map(
+      await Promise.all(cwds.map(async (cwd) => [cwd, await gitInfo(cwd).catch(() => null)] as const)),
+    );
     let branchChanged = false;
     for (const pane of panes) {
       const before = prKey(pane);
@@ -491,7 +518,10 @@ async function main(): Promise<void> {
     byId('sessions-empty').hidden = sessionCount > 0;
     const active = workspace.activePane;
     const git = active?.git ?? null;
-    setHtml(byId('changes-count'), git?.files.length ? `${git.files.length} ${lineCounts(git.added, git.removed)}` : '');
+    setHtml(
+      byId('changes-count'),
+      git?.files.length ? `${git.files.length} ${lineCounts(git.added, git.removed)}` : '',
+    );
     renderChanges(byId('changes'), git);
     if (!active) return;
     const signature = `${git?.root}\n${(git?.files ?? []).map((f) => `${f.status} ${f.path}`).join('\n')}`;
@@ -588,10 +618,15 @@ async function main(): Promise<void> {
   }
 
   function renameTab(): void {
-    palette.ask('Tab name…', 'Enter rename · empty Enter uses the folder name', (name) => {
-      workspace.renameActiveTab(name);
-      workspace.activePane?.focus();
-    }, workspace.activeTabName);
+    palette.ask(
+      'Tab name…',
+      'Enter rename · empty Enter uses the folder name',
+      (name) => {
+        workspace.renameActiveTab(name);
+        workspace.activePane?.focus();
+      },
+      workspace.activeTabName,
+    );
   }
 
   function applyConfig(): void {
@@ -619,10 +654,14 @@ async function main(): Promise<void> {
     const root = pane?.git?.root;
     if (!root) return showToast('Quick open works inside a git repo.');
     const files = await listFiles(root);
-    palette.open(`Open file in ${pane.label}…`, 'Enter open · ⌘Enter mention in Claude', files.map((relative) => ({
-      label: relative,
-      run: (withMod) => (withMod ? mentionPath(`${root}/${relative}`) : void editor.openFile(`${root}/${relative}`)),
-    })));
+    palette.open(
+      `Open file in ${pane.label}…`,
+      'Enter open · ⌘Enter mention in Claude',
+      files.map((relative) => ({
+        label: relative,
+        run: (withMod) => (withMod ? mentionPath(`${root}/${relative}`) : void editor.openFile(`${root}/${relative}`)),
+      })),
+    );
   }
 
   function toggleSidebar(): void {
@@ -662,9 +701,23 @@ async function main(): Promise<void> {
     { label: 'GitHub: open repo in browser', run: () => runInShell('gh browse') },
     { label: 'Claude: continue last session', run: () => runInShell('claude --continue') },
     { label: 'Claude: pick a session to resume', run: () => runInShell('claude --resume') },
-    { label: 'Open PR in browser', run: () => (workspace.activePane?.pr ? void openUrl(workspace.activePane.pr.url) : showToast('No PR for this branch.')) },
-    { label: 'Copy branch name', run: () => (workspace.activePane?.git?.branch ? copy(workspace.activePane.git.branch) : showToast('Not in a git repo.')) },
-    { label: 'Refresh git, PR and files', run: () => void refreshGit().then(refreshPr).then(() => tree.refresh()) },
+    {
+      label: 'Open PR in browser',
+      run: () =>
+        workspace.activePane?.pr ? void openUrl(workspace.activePane.pr.url) : showToast('No PR for this branch.'),
+    },
+    {
+      label: 'Copy branch name',
+      run: () =>
+        workspace.activePane?.git?.branch ? copy(workspace.activePane.git.branch) : showToast('Not in a git repo.'),
+    },
+    {
+      label: 'Refresh git, PR and files',
+      run: () =>
+        void refreshGit()
+          .then(refreshPr)
+          .then(() => tree.refresh()),
+    },
     { label: 'Settings', detail: '⌘,', run: openSettings },
     { label: 'Show shortcuts', detail: '⌘/', run: () => help.showModal() },
   ];
@@ -723,7 +776,8 @@ async function main(): Promise<void> {
   });
 
   const layout = parseLayout(storage.get<unknown>('layout', []));
-  for (const tab of layout.length ? layout : [{ panes: [] }]) workspace.newTab(tab.panes, tab.name, tab.color, tab.icon);
+  for (const tab of layout.length ? layout : [{ panes: [] }])
+    workspace.newTab(tab.panes, tab.name, tab.color, tab.icon);
   workspace.selectTab(0);
   showApp();
 
