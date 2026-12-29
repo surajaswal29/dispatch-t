@@ -7,6 +7,10 @@ updates:
     groups:
       npm:
         patterns: ['*']
+    ignore:
+      # Node's major version is pinned in .nvmrc; bump @types/node together with it.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: cargo
     directory: /src-tauri
     schedule:
@@ -18,3 +22,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # One PR instead of one per action, so CI waits for one macOS runner, not several.
+    groups:
+      actions:
+        patterns: ['*']
