@@ -85,11 +85,17 @@ async function main(): Promise<void> {
   const editor = new EditorPanel(byId('editor'), config, home, {
     onStepChange: stepChangedFile,
     onNote: noteForClaude,
+    onMenu: (path) => void showMenu(fileMenu(path, false)),
   });
   const palette = new Palette(byId('palette') as HTMLDialogElement, () => workspace.activePane?.focus());
   const tree = new FileTree(byId('tree') as HTMLDivElement, {
     open: (path) => void editor.openFile(path),
     menu: (path, isDir) => void showMenu(fileMenu(path, isDir, tree.selectedPaths)),
+    peek: (path) => {
+      if (editor.isOpen && editor.currentPath === path) editor.close();
+      else void editor.openFile(path).then(() => tree.focus());
+    },
+    closePeek: () => editor.isOpen && editor.close(),
   });
   makeResizer(byId('editor-resizer'), byId('editor'), 'editorWidth', 320, 'right');
   makeResizer(byId('sidebar-resizer'), byId('sidebar'), 'sidebarWidth', 180, 'left');

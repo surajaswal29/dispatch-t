@@ -56,11 +56,12 @@ pub fn read_dir(path: String) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
-/// Reads a text file for the editor; refuses large and binary files instead of freezing the view.
+/// Reads a text file for the editor; refuses binary files, and large ones unless `partial` asks
+/// for their first 5 MB, instead of freezing the view.
 #[tauri::command]
-pub fn read_text(path: String) -> Result<String, String> {
+pub fn read_text(path: String, partial: Option<bool>) -> Result<String, String> {
     let file = fs::File::open(&path).map_err(|e| e.to_string())?;
-    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_TEXT_BYTES {
+    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_TEXT_BYTES && partial != Some(true) {
         return Err("File is larger than 5 MB".into());
     }
     let mut bytes = Vec::new();
@@ -71,6 +72,35 @@ pub fn read_text(path: String) -> Result<String, String> {
         return Err("Binary file".into());
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[tauri::command]
+pub fn file_size(path: String) -> Result<u64, String> {
+    Ok(fs::metadata(path).map_err(|e| e.to_string())?.len())
+}
+
+/// Starts a helper app without waiting for it; a thread reaps it when it quits.
+fn spawn_detached(program: &str, args: &[&str]) -> Result<(), String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// macOS Quick Look, for files the panel cannot show (spreadsheets, Keynote, archives).
+#[tauri::command]
+pub fn quick_look(path: String) -> Result<(), String> {
+    spawn_detached("qlmanage", &["-p", &path])
+}
+
+/// Opens a file in its default app; the opener plugin's default permissions only allow URLs.
+#[tauri::command]
+pub fn open_default(path: String) -> Result<(), String> {
+    spawn_detached("open", &["--", &path])
 }
 
 #[tauri::command]

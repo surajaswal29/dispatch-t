@@ -68,6 +68,9 @@ pub fn run() {
             files::read_dir,
             files::read_text,
             files::write_text,
+            files::file_size,
+            files::quick_look,
+            files::open_default,
             files::read_config,
             files::write_config,
             files::claude_panes,
@@ -77,6 +80,7 @@ pub fn run() {
             files::save_attachment,
             transcript::transcript_watch,
             transcript::transcript_unwatch,
+            transcript::file_watch,
             transcript::transcript_find,
         ])
         .run(tauri::generate_context!())

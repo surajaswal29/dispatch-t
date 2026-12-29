@@ -8,6 +8,10 @@ import { iconUrl } from './file-icons.ts';
 export interface TreeHandlers {
   open(path: string): void;
   menu(path: string, isDir: boolean): void;
+  /** Space: show the file in the panel, or hide it when it is already shown (like Finder's Quick Look). */
+  peek(path: string): void;
+  /** Escape: hide the panel. */
+  closePeek(): void;
 }
 
 interface NodeData {
@@ -49,8 +53,14 @@ export class FileTree {
       },
       keydown: (e) => {
         const data = e.node?.data as NodeData | undefined;
-        if (e.info.canonicalName !== 'Enter' || !data || data.isDir) return;
-        handlers.open(data.path);
+        const key = e.info.canonicalName;
+        if (key === 'Escape') {
+          handlers.closePeek();
+          return;
+        }
+        if ((key !== 'Enter' && key !== ' ') || !data || data.isDir) return;
+        if (key === ' ') handlers.peek(data.path);
+        else handlers.open(data.path);
         return false;
       },
     });
@@ -66,6 +76,10 @@ export class FileTree {
   /** Rows picked with ⌘+click, for mentioning several files at once. */
   get selectedPaths(): string[] {
     return this.tree.getSelectedNodes().map((node) => (node.data as NodeData).path);
+  }
+
+  focus(): void {
+    this.tree.setFocus();
   }
 
   clearSelection(): void {

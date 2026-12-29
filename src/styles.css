@@ -1120,6 +1120,133 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   inset: 0;
 }
 
+/* File preview */
+.preview {
+  overflow: auto;
+  background: var(--bg);
+}
+
+.preview :is(embed, iframe) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Pages without their own background expect white, as in a browser. */
+.preview iframe {
+  background: #fff;
+}
+
+.preview-md {
+  max-width: 900px;
+  padding: 16px 24px;
+}
+
+.preview-md img {
+  max-width: 100%;
+}
+
+.preview-image {
+  display: flex;
+  height: 100%;
+  overflow: auto;
+}
+
+/* margin: auto centres without clipping the top-left of a zoomed image, as centring alignment would. */
+.preview-image img {
+  margin: auto;
+  cursor: zoom-out;
+  background: #fff conic-gradient(#ddd 25%, transparent 0 50%, #ddd 0 75%, transparent 0) 0 0 / 16px 16px;
+}
+
+.preview-image.fit img {
+  max-width: 100%;
+  max-height: 100%;
+  cursor: zoom-in;
+}
+
+.preview-center {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 16px;
+}
+
+.preview-center video {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.preview-fallback {
+  align-content: center;
+  gap: 12px;
+  color: var(--text-dim);
+}
+
+.preview-fallback div {
+  display: flex;
+  gap: 8px;
+}
+
+.preview-fallback button {
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.preview-fallback button:hover {
+  background: var(--bg-hover);
+}
+
+.preview-table {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.preview-table input {
+  margin: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.preview-table-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.preview-table table {
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.preview-table :is(th, td) {
+  padding: 3px 10px;
+  border: 1px solid var(--bg-hover);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.preview-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-raised);
+  cursor: pointer;
+}
+
+.preview-table th[aria-sort='ascending']::after {
+  content: ' ▲';
+}
+
+.preview-table th[aria-sort='descending']::after {
+  content: ' ▼';
+}
+
 #editor {
   position: relative;
 }

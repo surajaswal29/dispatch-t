@@ -7,7 +7,7 @@ import { escapeHtml } from './format.ts';
 import { showToast } from './ui.ts';
 
 /** Fence names Claude uses, mapped to Monaco language ids. */
-const LANGUAGES: Record<string, string> = {
+export const LANGUAGES: Record<string, string> = {
   ts: 'typescript',
   tsx: 'typescript',
   js: 'javascript',

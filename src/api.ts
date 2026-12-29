@@ -106,7 +106,14 @@ export const gitWorktreeAdd = (root: string, branch: string) =>
   invoke<{ path: string; port: number }>('git_worktree_add', { root, branch });
 
 export const readDir = (path: string) => invoke<DirEntry[]>('read_dir', { path });
-export const readText = (path: string) => invoke<string>('read_text', { path });
+/** With `partial`, a file over 5 MB gives its first 5 MB instead of an error. */
+export const readText = (path: string, partial = false) => invoke<string>('read_text', { path, partial });
+export const fileSize = (path: string) => invoke<number>('file_size', { path });
+export const quickLook = (path: string) => invoke<void>('quick_look', { path });
+export const openDefault = (path: string) => invoke<void>('open_default', { path });
+/** Calls back on each change to `path`; end it with `transcriptUnwatch(key)`. */
+export const fileWatch = (key: string, path: string, onChange: Channel<null>) =>
+  invoke<void>('file_watch', { key, path, onChange });
 export const writeText = (path: string, content: string) => invoke<void>('write_text', { path, content });
 export const readConfig = () => invoke<string>('read_config');
 export const writeConfig = (content: string) => invoke<void>('write_config', { content });

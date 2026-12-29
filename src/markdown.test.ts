@@ -30,3 +30,15 @@ test('code blocks keep their language for highlighting and escape their text', (
   const html = renderMarkdown('```ts\nconst a = 1 < 2;\n```');
   assert.match(html, /<pre data-lang="ts"><code>const a = 1 &#60; 2;<\/code><\/pre>/);
 });
+
+test('a file preview loads relative and web images and opens relative links in the panel', () => {
+  const html = renderMarkdown('![a](img/a.png) ![b](https://x.dev/b.png) [doc](../other.md) [web](https://x.dev)', {
+    dir: '/repo/docs',
+    assetUrl: (path) => `asset://${path}`,
+  });
+  assert.match(html, /<img src="asset:\/\/\/repo\/docs\/img\/a.png" alt="a" \/>/);
+  assert.match(html, /<img src="https:\/\/x.dev\/b.png" alt="b" \/>/);
+  assert.match(html, /<a data-path="\/repo\/other.md" role="link" tabindex="0">doc<\/a>/);
+  assert.match(html, /<a data-url="https:\/\/x.dev"/);
+  assert.doesNotMatch(renderMarkdown('![a](img/a.png)'), /<img/);
+});
