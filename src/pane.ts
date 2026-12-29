@@ -17,6 +17,10 @@ import { TERMINAL_THEME } from './theme.ts';
 const NEWLINE_IN_PROMPT = '\x1b\r';
 /** Claude Code treats text and Enter that arrive together as a paste, so Enter goes in a later write. */
 const SUBMIT_DELAY_MS = 100;
+const LINK_HINT = '⌘+click to open';
+
+/** The link under the pointer, for the hover hint and the right-click menu. */
+export type HoveredLink = { kind: 'url'; url: string } | { kind: 'path'; path: string; line: number | null };
 
 export interface PaneEvents {
   onFocus(pane: TermPane): void;
@@ -38,6 +42,7 @@ export class TermPane {
   private readonly searchForm = document.createElement('form');
   private readonly resizeObserver: ResizeObserver;
   private readonly termView = document.createElement('div');
+  private readonly blocks: CommandBlocks;
   private chatView: HTMLElement | null = null;
   private ptyId: number | null = null;
   private inputWhenReady = '';
@@ -60,6 +65,7 @@ export class TermPane {
   git: GitInfo | null = null;
   pr: PrInfo | null = null;
   claude: ClaudePane | null = null;
+  hoveredLink: HoveredLink | null = null;
 
   constructor(
     private readonly config: Config,
@@ -82,6 +88,14 @@ export class TermPane {
       cursorStyle: config.cursorStyle,
       cursorBlink: config.cursorBlink,
       macOptionIsMeta: config.optionIsMeta,
+      // Option+drag selects text even when Claude Code, vim or less own the mouse.
+      macOptionClickForcesSelection: true,
+      // OSC 8 links, which Claude Code prints; xterm's default handler opens nothing in the web view.
+      linkHandler: {
+        activate: (event, uri) => event.metaKey && void openUrl(uri),
+        hover: (_event, uri) => this.hoverLink({ kind: 'url', url: uri }),
+        leave: () => this.hoverLink(null),
+      },
       allowProposedApi: true,
       scrollback: config.scrollback,
       theme: TERMINAL_THEME,
@@ -90,17 +104,22 @@ export class TermPane {
     this.term.loadAddon(this.search);
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = '11';
-    this.term.loadAddon(new WebLinksAddon((event, uri) => event.metaKey && void openUrl(uri)));
+    this.term.loadAddon(
+      new WebLinksAddon((event, uri) => event.metaKey && void openUrl(uri), {
+        hover: (_event, uri) => this.hoverLink({ kind: 'url', url: uri }),
+        leave: () => this.hoverLink(null),
+      }),
+    );
     this.registerPathLinks();
     this.term.parser.registerOscHandler(7, (data) => this.handleCwdReport(data));
-    const blocks = new CommandBlocks(this.term, (text, action) => this.events.onOutput(text, action));
+    this.blocks = new CommandBlocks(this.term, (text, action) => this.events.onOutput(text, action));
     this.term.parser.registerOscHandler(633, (data) => {
       const mark = parseCommandMark(data);
       if (mark?.kind === 'start') {
         this.atPrompt = false;
-        blocks.start();
+        this.blocks.start();
       }
-      if (mark?.kind === 'end') blocks.end(mark.exitCode);
+      if (mark?.kind === 'end') this.blocks.end(mark.exitCode);
       return true;
     });
     this.term.attachCustomKeyEventHandler((event) => this.handleKey(event));
@@ -216,7 +235,13 @@ export class TermPane {
     this.el.remove();
   }
 
+  /** ⌘↑ / ⌘↓ jump between commands on the normal screen; full-screen apps keep the keys. */
   private handleKey(event: KeyboardEvent): boolean {
+    const arrow = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (arrow && event.metaKey && !event.altKey && !event.ctrlKey && this.term.buffer.active.type === 'normal') {
+      if (event.type === 'keydown') this.blocks.jump(arrow);
+      return false;
+    }
     if (event.key !== 'Enter' || !event.shiftKey || event.metaKey || event.ctrlKey) return true;
     if (event.type === 'keydown') this.write(NEWLINE_IN_PROMPT);
     return false;
@@ -264,6 +289,11 @@ export class TermPane {
   private trackSgrMouse(params: (number | number[])[], on: boolean): boolean {
     if (params.includes(1006)) this.sgrMouse = on;
     return false;
+  }
+
+  private hoverLink(link: HoveredLink | null): void {
+    this.hoveredLink = link;
+    this.termView.title = link ? LINK_HINT : '';
   }
 
   private handleCwdReport(data: string): boolean {
@@ -337,6 +367,8 @@ export class TermPane {
             range: { start: { x: link.start + 1, y: row }, end: { x: link.start + link.text.length, y: row } },
             decorations: { underline: true, pointerCursor: true },
             activate: (event: MouseEvent) => event.metaKey && this.events.onOpenPath(this, link.path, link.line),
+            hover: () => this.hoverLink({ kind: 'path', path: link.path, line: link.line }),
+            leave: () => this.hoverLink(null),
           })),
         );
       },

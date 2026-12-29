@@ -177,10 +177,75 @@ pub fn copy_text(text: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn paste_text() -> Result<String, String> {
+    let out = Command::new("pbpaste")
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Where dropped or pasted files from temp folders are copied so they outlive macOS's cleanup.
+fn attachments_dir() -> PathBuf {
+    home().join(".cache/dispatch/attachments")
+}
+
+/// macOS deletes files here soon after use, such as a screenshot dragged from its floating thumbnail.
+fn is_temp_path(path: &str) -> bool {
+    [
+        "/var/folders/",
+        "/private/var/folders/",
+        "/tmp/",
+        "/private/tmp/",
+    ]
+    .iter()
+    .any(|dir| path.starts_with(dir))
+}
+
+/// Returns `paths` with each temp-folder file swapped for a copy in the attachments folder, so
+/// Claude can still read it later. A path that cannot be copied is returned unchanged.
+#[tauri::command]
+pub fn stable_paths(paths: Vec<String>) -> Vec<String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or_default();
+    paths
+        .into_iter()
+        .map(|path| {
+            let source = PathBuf::from(&path);
+            let Some(name) = source
+                .file_name()
+                .filter(|_| is_temp_path(&path) && source.is_file())
+            else {
+                return path;
+            };
+            let target = attachments_dir().join(format!("{stamp}-{}", name.to_string_lossy()));
+            let copied =
+                fs::create_dir_all(attachments_dir()).and_then(|_| fs::copy(&source, &target));
+            if copied.is_ok() {
+                target.to_string_lossy().into_owned()
+            } else {
+                path
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_temp_folders_count_as_temp() {
+        assert!(is_temp_path(
+            "/var/folders/x/T/TemporaryItems/NSIRD_screencaptureui_1/a.png"
+        ));
+        assert!(is_temp_path("/private/tmp/a.png"));
+        assert!(!is_temp_path("/Users/me/Desktop/a.png"));
+        assert!(!is_temp_path("/tmpfoo/a.png"));
+    }
 
     #[test]
     fn permission_request_keeps_the_whole_command_and_caps_it() {

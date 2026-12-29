@@ -54,6 +54,13 @@ export function outputText(buffer: BufferLines, start: number, end: number): str
   return trimmed.join('\n');
 }
 
+/** The command row ⌘↑ / ⌘↓ scrolls to from viewport top `top`; null when there is none that way. */
+export function jumpTarget(commandRows: number[], top: number, direction: 1 | -1): number | null {
+  const rows = direction === 1 ? commandRows.filter((row) => row > top) : commandRows.filter((row) => row < top);
+  if (!rows.length) return null;
+  return direction === 1 ? Math.min(...rows) : Math.max(...rows);
+}
+
 type OutputAction = 'copy' | 'open';
 
 /**
@@ -63,6 +70,8 @@ type OutputAction = 'copy' | 'open';
  */
 export class CommandBlocks {
   private pending: { head: IMarker; output: IMarker; startedAt: number; running?: IDecoration } | null = null;
+  /** Command rows for ⌘↑ / ⌘↓; xterm disposes a marker once its row leaves the scrollback. */
+  private commands: IMarker[] = [];
   // Plain fields, not parameter properties: node --test strips types and cannot run those.
   private readonly term: Terminal;
   private readonly onOutput: (text: string, action: OutputAction) => void;
@@ -84,6 +93,7 @@ export class CommandBlocks {
     const head = this.term.registerMarker(-1);
     if (!output || !head) return;
     const startedAt = performance.now();
+    this.commands.push(head);
     this.pending = { head, output, startedAt, running: this.drawRunning(head, startedAt) };
   }
 
@@ -109,6 +119,19 @@ export class CommandBlocks {
     this.drawHead(head, blockStatus(exitCode, performance.now() - startedAt), lines, output, end);
     this.drawBar(output, lines, exitCode);
     this.drawSeparator(end);
+  }
+
+  /** Scrolls the previous or next command row to the top; past the last command, back to the prompt. */
+  jump(direction: 1 | -1): void {
+    this.commands = this.commands.filter((marker) => !marker.isDisposed);
+    const buffer = this.term.buffer.active;
+    const row = jumpTarget(
+      this.commands.map((marker) => marker.line),
+      buffer.viewportY,
+      direction,
+    );
+    if (row !== null) this.term.scrollToLine(row);
+    else if (direction === 1) this.term.scrollToBottom();
   }
 
   private dropPending(): void {

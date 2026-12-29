@@ -16,6 +16,10 @@ export interface GitInfo {
   added: number;
   removed: number;
   files: ChangedFile[];
+  /** Commits ahead of / behind the upstream branch; zero without one. */
+  ahead: number;
+  behind: number;
+  stash: number;
 }
 
 export interface PrInfo {
@@ -109,6 +113,9 @@ export const writeConfig = (content: string) => invoke<void>('write_config', { c
 
 export const listFiles = (root: string) => invoke<string[]>('list_files', { root });
 export const copyText = (text: string) => invoke<void>('copy_text', { text });
+export const pasteText = () => invoke<string>('paste_text');
+/** Copies files in temp folders (macOS screenshot thumbnails) somewhere they are not deleted. */
+export const stablePaths = (paths: string[]) => invoke<string[]>('stable_paths', { paths });
 
 export const claudePanes = () => invoke<Record<string, ClaudePane>>('claude_panes');
 

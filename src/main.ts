@@ -17,9 +17,11 @@ import {
   gitWorktreeAdd,
   listFiles,
   type PrInfo,
+  pasteText,
   prInfo,
   prList,
   ptyReset,
+  stablePaths,
   type TranscriptMessage,
   transcriptFind,
   transcriptUnwatch,
@@ -34,7 +36,7 @@ import { FileTree } from './file-tree.ts';
 import { parseLayout, quotePaths, resolvePathCandidates, TAB_COLORS } from './format.ts';
 import { type MenuEntry, showMenu } from './menus.ts';
 import { Palette, type PaletteItem } from './palette.ts';
-import type { TermPane } from './pane.ts';
+import type { HoveredLink, TermPane } from './pane.ts';
 import { bindSettings } from './settings.ts';
 import { lineCounts, renderApprovals, renderChanges, renderSessions, renderUsage } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
@@ -148,6 +150,33 @@ async function main(): Promise<void> {
     for (const [index, candidate] of candidates.entries()) {
       if (await editor.openFile(candidate, line, index < candidates.length - 1)) return;
     }
+  }
+
+  async function revealPath(pane: TermPane, path: string): Promise<void> {
+    for (const candidate of resolvePathCandidates(path, pane.cwd, pane.git?.root ?? null, home)) {
+      try {
+        return await revealItemInDir(candidate);
+      } catch {}
+    }
+    showToast(`Not found: ${path}`);
+  }
+
+  function linkMenu(pane: TermPane, link: HoveredLink | null): MenuEntry[] {
+    if (link?.kind === 'url') {
+      return [
+        { text: 'Open link', action: () => void openUrl(link.url) },
+        { text: 'Copy link', action: () => copy(link.url) },
+        'separator',
+      ];
+    }
+    if (link?.kind === 'path') {
+      return [
+        { text: 'Open file', action: () => void openPath(pane, link.path, link.line) },
+        { text: 'Reveal in Finder', action: () => void revealPath(pane, link.path) },
+        'separator',
+      ];
+    }
+    return [];
   }
 
   /** `@path` mention for Claude, relative to the pane's folder when the file is inside it. */
@@ -578,12 +607,18 @@ async function main(): Promise<void> {
     if (url) void openUrl(url);
   });
   byId('stage').addEventListener('contextmenu', (event) => {
-    const pane = workspace.activePane;
-    if (!pane || !(event.target as HTMLElement).closest('.pane-term')) return;
+    const target = event.target as HTMLElement;
+    const pane = workspace.panes.find((p) => p.el.contains(target));
+    if (!pane || !target.closest('.pane-term')) return;
     event.preventDefault();
+    workspace.focusPane(pane);
     const selection = pane.term.getSelection();
     void showMenu([
-      ...(selection ? [{ text: 'Copy', action: () => copy(selection) }, 'separator' as const] : []),
+      ...linkMenu(pane, pane.hoveredLink),
+      ...(selection ? [{ text: 'Copy', action: () => copy(selection) }] : []),
+      { text: 'Paste', action: () => void pasteText().then((text) => pane.term.paste(text)) },
+      { text: 'Select All', action: () => pane.term.selectAll() },
+      'separator',
       { text: 'Find…', action: () => pane.openSearch() },
       { text: 'Clear', action: () => pane.clear() },
       'separator',
@@ -768,8 +803,14 @@ async function main(): Promise<void> {
   );
 
   // @step - 7 drag and drop, visibility, startup
-  void getCurrentWebview().onDragDropEvent((event) => {
-    if (event.payload.type === 'drop') workspace.activePane?.write(`${quotePaths(event.payload.paths)} `);
+  void getCurrentWebview().onDragDropEvent(async (event) => {
+    if (event.payload.type !== 'drop') return;
+    const { x, y } = event.payload.position.toLogical(devicePixelRatio);
+    const target = document.elementFromPoint(x, y);
+    const pane = workspace.panes.find((p) => target && p.el.contains(target)) ?? workspace.activePane;
+    if (!pane) return;
+    pane.write(`${quotePaths(await stablePaths(event.payload.paths))} `);
+    pane.focus();
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void refreshGit();

@@ -70,6 +70,8 @@ pub fn run() {
             files::write_config,
             files::claude_panes,
             files::copy_text,
+            files::paste_text,
+            files::stable_paths,
             transcript::transcript_watch,
             transcript::transcript_unwatch,
             transcript::transcript_find,

@@ -22,6 +22,10 @@ pub struct GitInfo {
     added: u64,
     removed: u64,
     files: Vec<ChangedFile>,
+    /// Commits ahead of / behind the upstream branch; zero without one.
+    ahead: u32,
+    behind: u32,
+    stash: u32,
 }
 
 #[derive(Serialize)]
@@ -172,27 +176,62 @@ fn parse_numstat(out: &str) -> HashMap<String, (u64, u64)> {
         .collect()
 }
 
-/// Parses `git status --porcelain=v1 -z`. Renames and copies carry the old path as an
-/// extra NUL-separated entry, which is skipped.
-fn parse_porcelain(out: &str) -> Vec<ChangedFile> {
-    let mut files = Vec::new();
+#[derive(Debug, Default, PartialEq)]
+struct Status {
+    files: Vec<ChangedFile>,
+    ahead: u32,
+    behind: u32,
+    stash: u32,
+}
+
+/// Parses `git status --porcelain=v2 -z --branch --show-stash`. Fields before the path are
+/// space-separated and their count depends on the entry type; a rename or copy carries its old
+/// path as an extra NUL-separated entry, which is skipped. Statuses use the v1 short form
+/// (`M`, `MM`, `R`, `??`) that the page already shows.
+fn parse_status(out: &str) -> Status {
+    let mut status = Status::default();
     let mut entries = out.split('\0').filter(|e| !e.is_empty());
     while let Some(entry) = entries.next() {
-        if entry.len() < 4 {
+        if let Some(ab) = entry.strip_prefix("# branch.ab ") {
+            let mut counts = ab
+                .split(' ')
+                .map(|n| n.trim_start_matches(['+', '-']).parse().unwrap_or(0));
+            status.ahead = counts.next().unwrap_or(0);
+            status.behind = counts.next().unwrap_or(0);
             continue;
         }
-        let status = entry[..2].trim().to_string();
-        if status.contains('R') || status.contains('C') {
-            entries.next();
+        if let Some(n) = entry.strip_prefix("# stash ") {
+            status.stash = n.parse().unwrap_or(0);
+            continue;
         }
-        files.push(ChangedFile {
-            path: entry[3..].to_string(),
-            status,
-            added: 0,
-            removed: 0,
-        });
+        let xy = || {
+            entry
+                .get(2..4)
+                .unwrap_or_default()
+                .replace('.', " ")
+                .trim()
+                .to_string()
+        };
+        let (code, fields) = match entry.as_bytes()[0] {
+            b'?' => ("??".to_string(), 1),
+            b'1' => (xy(), 8),
+            b'2' => {
+                entries.next();
+                (xy(), 9)
+            }
+            b'u' => (xy(), 10),
+            _ => continue,
+        };
+        if let Some(path) = entry.splitn(fields + 1, ' ').nth(fields) {
+            status.files.push(ChangedFile {
+                path: path.to_string(),
+                status: code,
+                added: 0,
+                removed: 0,
+            });
+        }
     }
-    files
+    status
 }
 
 /// Folds GitHub's check list into one word: fail, pending, pass, or empty when there are none.
@@ -268,10 +307,21 @@ pub async fn git_info(cwd: String) -> Option<GitInfo> {
     let (added, removed) = counts
         .values()
         .fold((0, 0), |(a, r), (fa, fr)| (a + fa, r + fr));
-    let mut files = parse_porcelain(
-        &git(&root, &["status", "--porcelain=v1", "-z", "-uall"]).unwrap_or_default(),
+    let mut status = parse_status(
+        &git(
+            &root,
+            &[
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "-uall",
+                "--branch",
+                "--show-stash",
+            ],
+        )
+        .unwrap_or_default(),
     );
-    for file in &mut files {
+    for file in &mut status.files {
         (file.added, file.removed) = counts.get(&file.path).copied().unwrap_or_default();
     }
     Some(GitInfo {
@@ -279,7 +329,10 @@ pub async fn git_info(cwd: String) -> Option<GitInfo> {
         branch,
         added,
         removed,
-        files,
+        files: status.files,
+        ahead: status.ahead,
+        behind: status.behind,
+        stash: status.stash,
     })
 }
 
@@ -445,9 +498,18 @@ mod tests {
     }
 
     #[test]
-    fn porcelain_handles_renames_and_spaces() {
-        let out = " M src/a.ts\0R  new name.ts\0a\0?? notes.md\0";
-        let paths: Vec<_> = parse_porcelain(out)
+    fn status_reads_entries_branch_counts_and_stash() {
+        let out = concat!(
+            "# branch.oid abc\0# branch.head main\0# branch.upstream origin/main\0",
+            "# branch.ab +2 -1\0# stash 3\0",
+            "1 .M N... 100644 100644 100644 a1 a2 src/a.ts\0",
+            "2 R. N... 100644 100644 100644 b1 b2 R100 new name.ts\0old name.ts\0",
+            "u UU N... 100644 100644 100644 100644 c1 c2 c3 both.ts\0",
+            "? notes dir/x.md\0",
+        );
+        let status = parse_status(out);
+        let paths: Vec<_> = status
+            .files
             .into_iter()
             .map(|f| (f.status, f.path))
             .collect();
@@ -456,9 +518,12 @@ mod tests {
             vec![
                 ("M".into(), "src/a.ts".into()),
                 ("R".into(), "new name.ts".into()),
-                ("??".into(), "notes.md".into()),
+                ("UU".into(), "both.ts".into()),
+                ("??".into(), "notes dir/x.md".into()),
             ]
         );
+        assert_eq!((status.ahead, status.behind, status.stash), (2, 1, 3));
+        assert_eq!(parse_status(""), Status::default());
     }
 
     #[test]
