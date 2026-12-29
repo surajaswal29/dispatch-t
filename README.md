@@ -90,8 +90,8 @@ Session state comes from two small shell scripts in `scripts/`:
 - `dispatch-hook.sh` runs on Claude Code's hooks and writes the pane's state
   (working, needs you, done).
 - `dispatch-statusline.sh` runs as Claude's status line, saves the context and
-  cost numbers, and then hands the same data to the status line script set in
-  `DISPATCH_STATUSLINE_NEXT`.
+  cost numbers, and then runs your own status line from `~/.claude/settings.json`,
+  so it looks the same as outside Dispatch.
 
 Inside Dispatch, the shell aliases `claude` to
 `claude --settings scripts/claude-settings.json`, which is how those scripts get
