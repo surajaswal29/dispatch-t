@@ -1,0 +1,8 @@
+* text=auto eol=lf
+
+*.png binary
+*.icns binary
+*.ico binary
+
+package-lock.json linguist-generated
+src-tauri/Cargo.lock linguist-generated

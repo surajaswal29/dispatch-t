@@ -10,19 +10,22 @@ versions, because most bugs depend on one of the three.
 
 ## Working on the code
 
-You need Node.js, Rust and the Xcode command line tools.
+You need Node.js (the version in `.nvmrc`), Rust (rustup installs the version in
+`src-tauri/rust-toolchain.toml` for you) and the Xcode command line tools.
 
 ```sh
 npm install
 npm run tauri dev
 ```
 
-Before you open a pull request, run the tests:
+Before you open a pull request, run the same checks CI runs:
 
 ```sh
-node --test src/*.test.ts
-cd src-tauri && cargo test
+npm run check
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
+
+`npm run format` and `cargo fmt` fix formatting for you.
 
 A few things that keep reviews quick:
 
