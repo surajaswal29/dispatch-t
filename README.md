@@ -108,3 +108,8 @@ the session states come from `dispatch-hook.sh`, and supporting a new CLI means
 teaching that script its events.
 
 Bug reports and ideas are welcome in [issues](https://github.com/surajaswal29/dispatch-t/issues).
+See [CONTRIBUTING.md](CONTRIBUTING.md) if you want to work on the code.
+
+## License
+
+[MIT](LICENSE)
