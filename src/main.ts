@@ -6,6 +6,7 @@ import { Channel } from '@tauri-apps/api/core';
 import { homeDir } from '@tauri-apps/api/path';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 
@@ -13,6 +14,7 @@ import {
   claudePanes,
   copyText,
   gitBranches,
+  gitDiff,
   gitInfo,
   gitWorktreeAdd,
   listFiles,
@@ -21,6 +23,7 @@ import {
   prInfo,
   prList,
   ptyReset,
+  saveAttachment,
   stablePaths,
   type TranscriptMessage,
   transcriptFind,
@@ -86,7 +89,7 @@ async function main(): Promise<void> {
   const palette = new Palette(byId('palette') as HTMLDialogElement, () => workspace.activePane?.focus());
   const tree = new FileTree(byId('tree') as HTMLDivElement, {
     open: (path) => void editor.openFile(path),
-    menu: (path, isDir) => void showMenu(fileMenu(path, isDir)),
+    menu: (path, isDir) => void showMenu(fileMenu(path, isDir, tree.selectedPaths)),
   });
   makeResizer(byId('editor-resizer'), byId('editor'), 'editorWidth', 320, 'right');
   makeResizer(byId('sidebar-resizer'), byId('sidebar'), 'sidebarWidth', 180, 'left');
@@ -97,7 +100,11 @@ async function main(): Promise<void> {
       void refreshGit();
     },
     onOpenPath: (pane, path, line) => void openPath(pane, path, line),
-    onOutput: (text, action) => (action === 'copy' ? copy(text) : editor.openText('Command output', text)),
+    onOutput: (text, action) => {
+      if (action === 'copy') copy(text);
+      else if (action === 'send') void attachText('command-output.txt', text);
+      else editor.openText('Command output', text);
+    },
     onActiveChange: () => {
       renderSidebar();
       void appWindow.setTitle(`${workspace.activeTabName || 'Dispatch'} — Dispatch`);
@@ -184,11 +191,47 @@ async function main(): Promise<void> {
     return `@${path.startsWith(`${pane.cwd}/`) ? path.slice(pane.cwd.length + 1) : path}`;
   }
 
-  function mentionPath(path: string): void {
-    const pane = workspace.activePane;
-    if (!pane) return;
-    pane.write(`${mention(pane, path)} `);
-    pane.focus();
+  /** The focused pane when Claude runs there, else a pane on screen running Claude, else the focused pane. */
+  function claudeTarget(): TermPane | null {
+    const active = workspace.activePane;
+    if (active?.claude?.state) return active;
+    return workspace.visiblePanes.find((p) => p.claude?.state) ?? active;
+  }
+
+  function mentionPaths(paths: string[]): void {
+    const pane = claudeTarget();
+    if (!pane || !paths.length) return;
+    pane.write(`${paths.map((path) => mention(pane, path)).join(' ')} `);
+    workspace.focusPane(pane);
+  }
+
+  const mentionPath = (path: string) => mentionPaths([path]);
+
+  /** Saves `text` (a diff, command output) as a file so Claude gets it as one `@path` mention. */
+  async function attachText(name: string, text: string): Promise<void> {
+    if (!text.trim()) return showToast('Nothing to send.');
+    try {
+      mentionPaths([await saveAttachment(name, new TextEncoder().encode(text))]);
+    } catch (error) {
+      showToast(`Could not attach: ${error}`);
+    }
+  }
+
+  function mentionChangedFiles(): void {
+    const git = workspace.activePane?.git;
+    if (!git?.files.length) return showToast('No changed files.');
+    mentionPaths(git.files.filter((file) => file.status !== 'D').map((file) => `${git.root}/${file.path}`));
+  }
+
+  async function attachDiff(): Promise<void> {
+    const root = workspace.activePane?.git?.root;
+    if (!root) return showToast('Focus a pane inside a git repo first.');
+    await attachText('changes.diff', await gitDiff(root).catch(() => ''));
+  }
+
+  async function attachFromDialog(): Promise<void> {
+    const picked = await openDialog({ multiple: true, defaultPath: workspace.activePane?.cwd });
+    if (picked) mentionPaths(picked);
   }
 
   /** Notes pile up as lines in the Claude prompt without sending, so several can go in one message. */
@@ -219,12 +262,22 @@ async function main(): Promise<void> {
     );
   }
 
-  function fileMenu(path: string, isDir: boolean): MenuEntry[] {
+  /** `selection` is the tree's ⌘+click selection; right-clicking one of several offers to mention them all. */
+  function fileMenu(path: string, isDir: boolean, selection: string[] = []): MenuEntry[] {
     const root = workspace.activePane?.git?.root;
     const relative = root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
+    const several = selection.length > 1 && selection.includes(path);
     return [
       ...(isDir ? [] : [{ text: 'Open', action: () => void editor.openFile(path) }]),
-      { text: 'Mention in Claude (@path)', action: () => mentionPath(path) },
+      several
+        ? {
+            text: `Mention ${selection.length} selected in Claude`,
+            action: () => {
+              mentionPaths(selection);
+              tree.clearSelection();
+            },
+          }
+        : { text: 'Mention in Claude (@path)', action: () => mentionPath(path) },
       'separator',
       { text: 'Copy path', action: () => copy(path) },
       ...(relative ? [{ text: 'Copy relative path', action: () => copy(relative) }] : []),
@@ -691,11 +744,13 @@ async function main(): Promise<void> {
     const files = await listFiles(root);
     palette.open(
       `Open file in ${pane.label}…`,
-      'Enter open · ⌘Enter mention in Claude',
+      'Enter open · ⌘Enter mention in Claude · Tab mark several, then Enter mentions them all',
       files.map((relative) => ({
         label: relative,
         run: (withMod) => (withMod ? mentionPath(`${root}/${relative}`) : void editor.openFile(`${root}/${relative}`)),
       })),
+      '',
+      (items) => mentionPaths(items.map((item) => `${root}/${item.label}`)),
     );
   }
 
@@ -734,6 +789,9 @@ async function main(): Promise<void> {
     { label: 'GitHub: check out a PR…', run: () => void checkoutPr() },
     { label: 'GitHub: watch PR checks', run: () => runInShell('gh pr checks --watch') },
     { label: 'GitHub: open repo in browser', run: () => runInShell('gh browse') },
+    { label: 'Claude: mention all changed files', run: mentionChangedFiles },
+    { label: 'Claude: attach the uncommitted diff', run: () => void attachDiff() },
+    { label: 'Claude: attach files from anywhere…', run: () => void attachFromDialog() },
     { label: 'Claude: continue last session', run: () => runInShell('claude --continue') },
     { label: 'Claude: pick a session to resume', run: () => runInShell('claude --resume') },
     {

@@ -363,6 +363,12 @@ pub async fn pr_list(cwd: String) -> Result<Vec<PrSummary>, String> {
     Ok(parse_pr_list(&String::from_utf8_lossy(&out.stdout)))
 }
 
+/// Uncommitted changes to tracked files as a patch, for attaching to Claude.
+#[tauri::command]
+pub async fn git_diff(root: String) -> Result<String, String> {
+    git_checked(&root, &["diff", "HEAD"])
+}
+
 /// Local branches, most recently committed first, for the branch picker.
 #[tauri::command]
 pub async fn git_branches(root: String) -> Vec<String> {

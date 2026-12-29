@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::transcript::tool_detail;
@@ -202,14 +202,20 @@ fn is_temp_path(path: &str) -> bool {
     .any(|dir| path.starts_with(dir))
 }
 
-/// Returns `paths` with each temp-folder file swapped for a copy in the attachments folder, so
-/// Claude can still read it later. A path that cannot be copied is returned unchanged.
-#[tauri::command]
-pub fn stable_paths(paths: Vec<String>) -> Vec<String> {
+/// A new file path in the attachments folder; the time prefix keeps same-named files apart.
+fn attachment_path(name: &str) -> std::io::Result<PathBuf> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or_default();
+    fs::create_dir_all(attachments_dir())?;
+    Ok(attachments_dir().join(format!("{stamp}-{name}")))
+}
+
+/// Returns `paths` with each temp-folder file swapped for a copy in the attachments folder, so
+/// Claude can still read it later. A path that cannot be copied is returned unchanged.
+#[tauri::command]
+pub fn stable_paths(paths: Vec<String>) -> Vec<String> {
     paths
         .into_iter()
         .map(|path| {
@@ -220,16 +226,33 @@ pub fn stable_paths(paths: Vec<String>) -> Vec<String> {
             else {
                 return path;
             };
-            let target = attachments_dir().join(format!("{stamp}-{}", name.to_string_lossy()));
-            let copied =
-                fs::create_dir_all(attachments_dir()).and_then(|_| fs::copy(&source, &target));
-            if copied.is_ok() {
+            let target = attachment_path(&name.to_string_lossy());
+            let copied = target.and_then(|t| fs::copy(&source, &t).map(|_| t));
+            if let Ok(target) = copied {
                 target.to_string_lossy().into_owned()
             } else {
                 path
             }
         })
         .collect()
+}
+
+/// Saves the raw request body (a pasted image, a diff, command output) as an attachment and
+/// returns its path. The `x-name` header gives the file name; only its last part is used.
+#[tauri::command]
+pub fn save_attachment(request: tauri::ipc::Request) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    let name = request
+        .headers()
+        .get("x-name")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|n| Path::new(n).file_name()?.to_str())
+        .unwrap_or("attachment");
+    let target = attachment_path(name).map_err(|e| e.to_string())?;
+    fs::write(&target, bytes).map_err(|e| e.to_string())?;
+    Ok(target.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]

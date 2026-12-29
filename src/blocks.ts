@@ -1,6 +1,6 @@
 import type { IDecoration, IMarker, Terminal } from '@xterm/xterm';
 
-/** Output longer than this gets Copy and Open on its command row. */
+/** Output longer than this gets Copy, Open and Send on its command row. */
 export const LONG_OUTPUT_LINES = 40;
 /** xterm hides a decoration once its first row scrolls off the top, so the bar is drawn in short pieces. */
 const BAR_CHUNK_ROWS = 3;
@@ -61,12 +61,12 @@ export function jumpTarget(commandRows: number[], top: number, direction: 1 | -1
   return direction === 1 ? Math.min(...rows) : Math.max(...rows);
 }
 
-type OutputAction = 'copy' | 'open';
+export type OutputAction = 'copy' | 'open' | 'send';
 
 /**
  * Draws each finished command as a block: a separator above the next prompt, the time and result
  * on the command row, and a green or red bar beside the output. Decorations only; the terminal's
- * text and input are untouched, apart from the Copy and Open buttons on long output.
+ * text and input are untouched, apart from the Copy, Open and Send buttons on long output.
  */
 export class CommandBlocks {
   private pending: { head: IMarker; output: IMarker; startedAt: number; running?: IDecoration } | null = null;
@@ -163,7 +163,7 @@ export class CommandBlocks {
 
   private drawHead(head: IMarker, status: string, lines: number, output: IMarker, end: IMarker): void {
     const long = lines > LONG_OUTPUT_LINES;
-    const width = status.length + (long ? `${lines} lines  Copy  Open  `.length : 0) + 2;
+    const width = status.length + (long ? `${lines} lines  Copy  Open  Send  `.length : 0) + 2;
     const decoration = this.term.registerDecoration({
       marker: head,
       anchor: 'right',
@@ -176,7 +176,12 @@ export class CommandBlocks {
       if (long) {
         const count = document.createElement('span');
         count.textContent = `${lines} lines`;
-        row.append(count, this.button('Copy', 'copy', output, end), this.button('Open', 'open', output, end));
+        row.append(
+          count,
+          this.button('Copy', 'copy', output, end),
+          this.button('Open', 'open', output, end),
+          this.button('Send', 'send', output, end),
+        );
       }
       const result = document.createElement('span');
       result.textContent = status;

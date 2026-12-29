@@ -32,6 +32,7 @@ export class FileTree {
       header: false,
       source: [],
       debugLevel: 1,
+      selectMode: 'multi',
       // Wunderbaum calls this with `{ type, tree, node }`, although its type definition says it gets the node.
       icon: (event) => {
         const { node } = event as unknown as { node: typeof event };
@@ -40,6 +41,10 @@ export class FileTree {
       lazyLoad: (e) => this.loadChildren((e.node.data as NodeData).path),
       click: (e) => {
         const data = e.node?.data as NodeData | undefined;
+        if (data && (e.event as MouseEvent).metaKey) {
+          e.node.setSelected(!e.node.isSelected());
+          return false;
+        }
         if (data && !data.isDir && e.info.region !== 'expander') handlers.open(data.path);
       },
       keydown: (e) => {
@@ -56,6 +61,15 @@ export class FileTree {
       void node.setActive(true, { noEvents: true });
       handlers.menu((node.data as NodeData).path, (node.data as NodeData).isDir);
     });
+  }
+
+  /** Rows picked with ⌘+click, for mentioning several files at once. */
+  get selectedPaths(): string[] {
+    return this.tree.getSelectedNodes().map((node) => (node.data as NodeData).path);
+  }
+
+  clearSelection(): void {
+    this.tree.selectAll(false);
   }
 
   collapseAll(): void {

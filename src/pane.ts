@@ -7,11 +7,21 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 
-import { type ClaudePane, type GitInfo, type PrInfo, ptyKill, ptyResize, ptySpawn, ptyWrite } from './api.ts';
-import { CommandBlocks, parseCommandMark } from './blocks.ts';
+import {
+  type ClaudePane,
+  type GitInfo,
+  type PrInfo,
+  ptyKill,
+  ptyResize,
+  ptySpawn,
+  ptyWrite,
+  saveAttachment,
+} from './api.ts';
+import { CommandBlocks, type OutputAction, parseCommandMark } from './blocks.ts';
 import type { Config } from './config.ts';
-import { findPathLinks, parseOsc7, wheelReports } from './format.ts';
+import { findPathLinks, parseOsc7, quotePaths, wheelReports } from './format.ts';
 import { TERMINAL_THEME } from './theme.ts';
+import { showToast } from './ui.ts';
 
 /** ESC + CR is what Option+Enter sends; Claude Code reads it as "new line" instead of "submit". */
 const NEWLINE_IN_PROMPT = '\x1b\r';
@@ -27,8 +37,8 @@ export interface PaneEvents {
   onExit(pane: TermPane): void;
   onCwd(pane: TermPane): void;
   onOpenPath(pane: TermPane, path: string, line: number | null): void;
-  /** Copy or Open on a long command block. */
-  onOutput(text: string, action: 'copy' | 'open'): void;
+  /** Copy, Open or Send on a long command block. */
+  onOutput(text: string, action: OutputAction): void;
 }
 
 /** One shell: an xterm view, its PTY, and what Dispatch knows about it (folder, git, PR, Claude). */
@@ -130,6 +140,7 @@ export class TermPane {
     this.term.open(view);
     this.loadGpuRenderer();
     this.el.addEventListener('focusin', () => this.events.onFocus(this));
+    view.addEventListener('paste', (event) => this.pasteImage(event), true);
     this.term.onData((data) => {
       this.lastInputAt = Date.now() / 1000;
       this.write(data);
@@ -289,6 +300,26 @@ export class TermPane {
   private trackSgrMouse(params: (number | number[])[], on: boolean): boolean {
     if (params.includes(1006)) this.sgrMouse = on;
     return false;
+  }
+
+  /**
+   * ⌘V with only an image on the clipboard (a screenshot) saves it and types its path, so Claude
+   * can read it. Clipboard text wins, since apps like Numbers put an image beside copied text.
+   * Runs in the capture phase so xterm's own paste never sees the event.
+   */
+  private pasteImage(event: ClipboardEvent): void {
+    const data = event.clipboardData;
+    const image = [...(data?.files ?? [])].find((file) => file.type.startsWith('image/'));
+    if (!image || data?.getData('text/plain')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void image
+      .arrayBuffer()
+      .then((bytes) => saveAttachment(image.name || 'pasted.png', bytes))
+      .then(
+        (path) => this.write(`${quotePaths([path])} `),
+        (error: unknown) => showToast(`Paste failed: ${error}`),
+      );
   }
 
   private hoverLink(link: HoveredLink | null): void {

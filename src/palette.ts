@@ -33,6 +33,9 @@ export class Palette {
   private selected = 0;
   private ran = false;
   private answer: ((text: string) => void) | null = null;
+  /** Items marked with Tab; Enter then hands them all to `runMany`. */
+  private marked = new Set<PaletteItem>();
+  private runMany: ((items: PaletteItem[]) => void) | null = null;
 
   constructor(
     private readonly dialog: HTMLDialogElement,
@@ -52,8 +55,17 @@ export class Palette {
     });
   }
 
-  open(placeholder: string, hint: string, items: PaletteItem[], initialText = ''): void {
+  /** With `runMany`, Tab marks several items and Enter runs them together. */
+  open(
+    placeholder: string,
+    hint: string,
+    items: PaletteItem[],
+    initialText = '',
+    runMany: ((items: PaletteItem[]) => void) | null = null,
+  ): void {
     this.items = items;
+    this.marked = new Set();
+    this.runMany = runMany;
     this.fzf = new Fzf(items, { selector: (item) => item.label, limit: MAX_RESULTS });
     this.ran = false;
     this.answer = null;
@@ -84,7 +96,7 @@ export class Palette {
     this.list.innerHTML = this.results
       .map(
         ({ item, positions }, index) =>
-          `<li role="option" id="palette-option-${index}" data-index="${index}" aria-selected="${index === this.selected}">` +
+          `<li role="option" id="palette-option-${index}" data-index="${index}" aria-selected="${index === this.selected}"${this.marked.has(item) ? ' class="marked"' : ''}>` +
           `<span>${highlight(item.label, positions)}</span>${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ''}</li>`,
       )
       .join('');
@@ -98,9 +110,15 @@ export class Palette {
       event.preventDefault();
       this.selected = (this.selected + moves[event.key] + this.results.length) % this.results.length;
       this.render();
+    } else if (event.key === 'Tab' && this.runMany && this.results[this.selected]) {
+      event.preventDefault();
+      const item = this.results[this.selected].item;
+      if (!this.marked.delete(item)) this.marked.add(item);
+      this.render();
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (this.answer) this.submitAnswer(this.answer);
+      else if (this.marked.size && this.runMany) this.runAll(this.runMany);
       else this.run(this.selected, event.metaKey);
     }
   }
@@ -109,6 +127,12 @@ export class Palette {
     this.ran = true;
     this.dialog.close();
     submit(this.input.value);
+  }
+
+  private runAll(runMany: (items: PaletteItem[]) => void): void {
+    this.ran = true;
+    this.dialog.close();
+    runMany([...this.marked]);
   }
 
   private run(index: number, withMod: boolean): void {

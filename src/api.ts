@@ -116,6 +116,10 @@ export const copyText = (text: string) => invoke<void>('copy_text', { text });
 export const pasteText = () => invoke<string>('paste_text');
 /** Copies files in temp folders (macOS screenshot thumbnails) somewhere they are not deleted. */
 export const stablePaths = (paths: string[]) => invoke<string[]>('stable_paths', { paths });
+/** Saves `bytes` as a new file in the attachments folder and returns its path. */
+export const saveAttachment = (name: string, bytes: ArrayBuffer | Uint8Array) =>
+  invoke<string>('save_attachment', bytes, { headers: { 'x-name': name.replace(/[^\w.-]/g, '_') } });
+export const gitDiff = (root: string) => invoke<string>('git_diff', { root });
 
 export const claudePanes = () => invoke<Record<string, ClaudePane>>('claude_panes');
 
