@@ -1,6 +1,7 @@
 mod files;
 mod git;
 mod pty;
+mod sessions;
 mod transcript;
 
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
@@ -69,6 +70,7 @@ pub fn run() {
             git::git_show,
             git::git_branch_base,
             git::git_changes_since,
+            git::git_worktrees,
             files::read_dir,
             files::read_text,
             files::write_text,
@@ -86,6 +88,8 @@ pub fn run() {
             transcript::transcript_unwatch,
             transcript::file_watch,
             transcript::transcript_find,
+            sessions::sessions_list,
+            sessions::sessions_search,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

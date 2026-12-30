@@ -20,13 +20,17 @@ import {
   gitDiff,
   gitInfo,
   gitWorktreeAdd,
+  gitWorktrees,
   listFiles,
+  type PastSession,
   type PrInfo,
   pasteText,
   prInfo,
   prList,
   ptyReset,
   saveAttachment,
+  sessionsList,
+  sessionsSearch,
   stablePaths,
   type TranscriptMessage,
   transcriptFind,
@@ -36,13 +40,23 @@ import {
 import { renderBar, renderQueue, STATE_LABELS } from './bar.ts';
 import { loadConfig } from './config.ts';
 import { ConversationView } from './conversation.ts';
-import { pendingTool, type TranscriptEvent } from './conversation-model.ts';
+import { buildTurns, pendingTool, type TranscriptEvent } from './conversation-model.ts';
+import { turnText } from './conversation-render.ts';
 import { type DiffBase, EditorPanel } from './editor.ts';
 import { FileTree } from './file-tree.ts';
-import { parseLayout, quotePaths, resolvePathCandidates, TAB_COLORS } from './format.ts';
+import {
+  escapeHtml,
+  parseLayout,
+  quotePaths,
+  resolvePathCandidates,
+  shortenHome,
+  TAB_COLORS,
+  timeAgo,
+} from './format.ts';
 import { type MenuEntry, showMenu } from './menus.ts';
 import { Palette, type PaletteItem } from './palette.ts';
 import type { HoveredLink, TermPane } from './pane.ts';
+import { formatBytes } from './preview-model.ts';
 import { bindSettings } from './settings.ts';
 import { lineCounts, renderApprovals, renderChanges, renderSessions, renderUsage } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
@@ -626,6 +640,127 @@ async function main(): Promise<void> {
     pane.submitPrompt(text);
   }
 
+  // @step - 3b past sessions
+  const SESSION_WATCH_KEY = 'session';
+
+  /** Sessions of the focused repo and all its worktrees, or of every project with `all`. */
+  async function browseSessions(all: boolean): Promise<void> {
+    const root = workspace.activePane?.git?.root;
+    if (!all && !root) return showToast('Focus a pane inside a git repo first, or browse all sessions.');
+    const roots = all || !root ? [] : await gitWorktrees(root);
+    pickSession(await sessionsList(roots), all ? 'all projects' : 'this repo');
+  }
+
+  function searchSessions(): void {
+    palette.ask('Search past sessions…', 'Enter searches prompts and replies in every session', (query) => {
+      if (!query.trim()) return workspace.activePane?.focus();
+      showToast('Searching sessions…');
+      void sessionsSearch(query, []).then((found) => pickSession(found, `sessions mentioning “${query.trim()}”`));
+    });
+  }
+
+  const paneForSession = (id: string) => workspace.panes.find((pane) => pane.sessionId === id) ?? null;
+
+  function pickSession(sessions: PastSession[], scope: string): void {
+    if (!sessions.length) return showToast(`No ${scope}.`);
+    const now = Date.now() / 1000;
+    palette.open(
+      `${sessions.length} in ${scope}…`,
+      'Enter read · ⌘Enter resume in a new tab',
+      sessions.map((session) => ({
+        label: session.snippet ? `${session.title} · ${session.snippet}` : session.title,
+        detail: [
+          paneForSession(session.id) ? '● open' : '',
+          session.branch,
+          timeAgo(session.modified, now),
+          shortenHome(session.cwd, home),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        run: (withMod) => (withMod ? resumeSession(session, false) : openSession(session)),
+      })),
+    );
+  }
+
+  /** A session already open in a pane is focused there instead, so two Claudes never share one session. */
+  function resumeSession(session: PastSession, fork: boolean): void {
+    const open = paneForSession(session.id);
+    if (open && !fork) return workspace.focusPane(open);
+    workspace.newTab([{ cwd: session.cwd }]);
+    workspace.activePane?.typeWhenReady(
+      `claude --resume ${quotePaths([session.id])}${fork ? ' --fork-session' : ''}\r`,
+    );
+  }
+
+  /** Read-only conversation in the side panel, kept live in case the session is still running. */
+  function openSession(session: PastSession): void {
+    let events: TranscriptEvent[] = [];
+    let open = true;
+    const view = new ConversationView(
+      {
+        onSubmit: () => {},
+        onPermission: () => {},
+        onShowTerminal: () => {},
+        onOpenFile: (path) => void editor.openFile(path),
+      },
+      true,
+    );
+    const el = document.createElement('div');
+    el.className = 'session-view';
+    const head = document.createElement('div');
+    head.className = 'session-head';
+    const started = session.started ? new Date(session.started).toLocaleString() : '';
+    head.innerHTML = `<div class="session-meta">${escapeHtml(
+      [session.branch, started, formatBytes(session.size), shortenHome(session.cwd, home)].filter(Boolean).join(' · '),
+    )}</div>
+      <div class="session-actions">
+        <button type="button" class="chat-button" data-act="resume" title="Resume in a new tab (claude --resume)"><i class="bi bi-play" aria-hidden="true"></i> Resume</button>
+        <button type="button" class="chat-button" data-act="fork" title="Continue as a new session, leaving this one as it is (--fork-session)"><i class="bi bi-signpost-split" aria-hidden="true"></i> Fork</button>
+        <button type="button" class="chat-button" data-act="attach" title="Send this conversation as a file to the Claude in the focused pane"><i class="bi bi-paperclip" aria-hidden="true"></i> Attach to Claude</button>
+      </div>
+      <details class="session-files" hidden><summary></summary><ul></ul></details>`;
+    const files = head.querySelector<HTMLDetailsElement>('.session-files')!;
+    head.onclick = (event) => {
+      const target = event.target as HTMLElement;
+      const path = target.closest<HTMLElement>('[data-path]')?.dataset.path;
+      if (path) return void editor.openFile(path);
+      const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (act === 'resume' || act === 'fork') resumeSession(session, act === 'fork');
+      if (act === 'attach')
+        void attachText(`session-${session.id.slice(0, 8)}.md`, buildTurns(events).map(turnText).join('\n\n---\n\n'));
+    };
+    const renderFiles = () => {
+      const paths = [...new Set(events.flatMap((e) => (e.kind === 'file_change' ? [e.path] : [])))];
+      files.hidden = !paths.length;
+      files.querySelector('summary')!.textContent = `${paths.length} file${paths.length === 1 ? '' : 's'} changed`;
+      setHtml(
+        files.querySelector('ul')!,
+        paths
+          .map(
+            (p) =>
+              `<li><button type="button" data-path="${escapeHtml(p)}">${escapeHtml(shortenHome(p, home))}</button></li>`,
+          )
+          .join(''),
+      );
+    };
+    el.append(head, view.el);
+    const channel = new Channel<TranscriptMessage>();
+    channel.onmessage = (message) => {
+      if (!open) return;
+      if (message.reset) events = [];
+      if (message.events) events.push(...message.events);
+      view.setEvents(events);
+      renderFiles();
+    };
+    editor.openView(session.title, el, () => {
+      open = false;
+      void transcriptUnwatch(SESSION_WATCH_KEY);
+    });
+    transcriptWatch(SESSION_WATCH_KEY, session.path, channel).catch((error: unknown) =>
+      showToast(`Could not read the session: ${error}`),
+    );
+  }
+
   // @step - 4 rendering
   let savedLayout = '';
   function render(): void {
@@ -852,6 +987,9 @@ async function main(): Promise<void> {
     { label: 'Claude: attach files from anywhere…', run: () => void attachFromDialog() },
     { label: 'Claude: continue last session', run: () => runInShell('claude --continue') },
     { label: 'Claude: pick a session to resume', run: () => runInShell('claude --resume') },
+    { label: 'Claude: browse past sessions in this repo', run: () => void browseSessions(false) },
+    { label: 'Claude: browse past sessions in all projects', run: () => void browseSessions(true) },
+    { label: 'Claude: search past sessions…', run: searchSessions },
     {
       label: 'Open PR in browser',
       run: () =>

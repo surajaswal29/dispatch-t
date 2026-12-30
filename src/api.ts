@@ -150,3 +150,24 @@ export const transcriptWatch = (key: string, path: string, onEvents: Channel<Tra
   invoke<void>('transcript_watch', { key, path, onEvents });
 export const transcriptUnwatch = (key: string) => invoke<void>('transcript_unwatch', { key });
 export const transcriptFind = (sessionId: string) => invoke<string | null>('transcript_find', { sessionId });
+
+/** Mirror of `Session` in `src-tauri/src/sessions.rs`. */
+export interface PastSession {
+  id: string;
+  path: string;
+  cwd: string;
+  branch: string;
+  title: string;
+  started: string;
+  /** Last write, in seconds since 1970. */
+  modified: number;
+  size: number;
+  /** Search results only: the text around the match. */
+  snippet: string;
+}
+
+/** Sessions that ran in one of `roots`, or every session when `roots` is empty; newest first. */
+export const sessionsList = (roots: string[]) => invoke<PastSession[]>('sessions_list', { roots });
+export const sessionsSearch = (query: string, roots: string[]) =>
+  invoke<PastSession[]>('sessions_search', { query, roots });
+export const gitWorktrees = (root: string) => invoke<string[]>('git_worktrees', { root });

@@ -402,6 +402,19 @@ pub async fn pr_list(cwd: String) -> Result<Vec<PrSummary>, String> {
     Ok(parse_pr_list(&String::from_utf8_lossy(&out.stdout)))
 }
 
+/// Every worktree of the repo at `root`, the main one first.
+#[tauri::command]
+pub async fn git_worktrees(root: String) -> Vec<String> {
+    git(&root, &["worktree", "list", "--porcelain"])
+        .map(|out| {
+            parse_worktrees(&out)
+                .into_iter()
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_else(|| vec![root])
+}
+
 /// Uncommitted changes to tracked files as a patch, for attaching to Claude.
 #[tauri::command]
 pub async fn git_diff(root: String) -> Result<String, String> {

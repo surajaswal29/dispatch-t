@@ -86,6 +86,8 @@ export class EditorPanel {
   private readonly diffButtons: HTMLButtonElement[];
   private readonly layoutButton: HTMLButtonElement;
   private readonly sourceButton: HTMLButtonElement;
+  /** Buttons that act on a file, hidden while a view (a past session) is shown. */
+  private readonly fileButtons: HTMLButtonElement[];
   private editor: monaco.editor.IStandaloneCodeEditor | null = null;
   private diff: monaco.editor.IStandaloneDiffEditor | null = null;
   private doc: OpenDocument | null = null;
@@ -98,6 +100,8 @@ export class EditorPanel {
   private blameMark: monaco.editor.IEditorDecorationsCollection | null = null;
   private blameTimer: ReturnType<typeof setTimeout> | undefined;
   private changeBars: monaco.editor.IEditorDecorationsCollection | null = null;
+  /** A page that is not a file, such as a past session; `onClose` runs when anything replaces it. */
+  private view: { title: string; node: HTMLElement; onClose: () => void } | null = null;
 
   constructor(
     el: HTMLElement,
@@ -120,6 +124,7 @@ export class EditorPanel {
       if (this.currentPath) this.events.onMenu(this.currentPath);
     });
     const close = this.headerButton('bi-x-lg', 'Close (⌘W)', () => this.close());
+    this.fileButtons = [note, github, menu];
     header.append(this.title, ...this.diffButtons, this.sourceButton, note, github, menu, close);
     this.body.className = 'editor-body';
     this.el.append(header, this.body);
@@ -196,6 +201,17 @@ export class EditorPanel {
     editor.setModel(model);
     editor.revealLine(1);
     editor.focus();
+  }
+
+  /** Shows `node` (a past session) in the panel until something else opens or the panel closes. */
+  openView(title: string, node: HTMLElement, onClose: () => void): void {
+    this.disposeDocument();
+    this.view = { title, node, onClose };
+    node.classList.add('editor-host');
+    this.body.append(node);
+    this.el.hidden = false;
+    this.showOnly(node);
+    this.renderTitle();
   }
 
   /** Diffs the file on disk against HEAD, or against `base` (where the branch split, where a session began). */
@@ -473,6 +489,11 @@ export class EditorPanel {
   }
 
   private disposeDocument(): void {
+    if (this.view) {
+      this.view.node.remove();
+      this.view.onClose();
+      this.view = null;
+    }
     if (this.previewing) {
       void transcriptUnwatch(WATCH_KEY);
       clearTimeout(this.reloadTimer);
@@ -492,7 +513,7 @@ export class EditorPanel {
   private renderTitle(message = ''): void {
     const doc = this.doc;
     const path = this.currentPath;
-    if (!path) return;
+    if (!path) return this.renderViewTitle();
     const flags = doc
       ? [
           this.isDirty() ? '● unsaved' : '',
@@ -506,7 +527,14 @@ export class EditorPanel {
       <span class="flags">${escapeHtml([...flags, message].filter(Boolean).join(' · '))}</span>
       <span class="blame" title="${escapeHtml(info)}">${escapeHtml(info)}</span>`;
     for (const button of this.diffButtons) button.hidden = !doc?.original;
+    for (const button of this.fileButtons) button.hidden = false;
     this.renderSourceButton(path);
+  }
+
+  private renderViewTitle(): void {
+    if (!this.view) return;
+    this.title.innerHTML = `<span class="path">${escapeHtml(this.view.title)}</span>`;
+    for (const button of [...this.diffButtons, this.sourceButton, ...this.fileButtons]) button.hidden = true;
   }
 
   private renderSourceButton(path: string): void {
@@ -528,7 +556,13 @@ export class EditorPanel {
   }
 
   private showOnly(node: HTMLElement | null): void {
-    for (const child of [this.editor?.getContainerDomNode(), this.diff?.getContainerDomNode(), this.preview?.el]) {
+    const children = [
+      this.editor?.getContainerDomNode(),
+      this.diff?.getContainerDomNode(),
+      this.preview?.el,
+      this.view?.node,
+    ];
+    for (const child of children) {
       if (child) child.hidden = child !== node;
     }
   }
