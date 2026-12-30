@@ -11,9 +11,12 @@ import { isPermissionGranted, requestPermission, sendNotification } from '@tauri
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 
 import {
+  type ChangedFile,
   claudePanes,
   copyText,
+  gitBranchBase,
   gitBranches,
+  gitChangesSince,
   gitDiff,
   gitInfo,
   gitWorktreeAdd,
@@ -34,7 +37,7 @@ import { renderBar, renderQueue, STATE_LABELS } from './bar.ts';
 import { loadConfig } from './config.ts';
 import { ConversationView } from './conversation.ts';
 import { pendingTool, type TranscriptEvent } from './conversation-model.ts';
-import { EditorPanel } from './editor.ts';
+import { type DiffBase, EditorPanel } from './editor.ts';
 import { FileTree } from './file-tree.ts';
 import { parseLayout, quotePaths, resolvePathCandidates, TAB_COLORS } from './format.ts';
 import { type MenuEntry, showMenu } from './menus.ts';
@@ -252,13 +255,56 @@ async function main(): Promise<void> {
     });
   }
 
-  /** Wraps around the Changes list; a file that left the list (just committed) restarts at the top. */
+  /** The file list the open diff came from, when it is not the Changes list (compare to main, session). */
+  let review: { root: string; base: DiffBase; files: ChangedFile[] } | null = null;
+
+  function openChangedDiff(root: string, file: ChangedFile): void {
+    review = null;
+    void editor.openDiff(root, file);
+  }
+
+  /** Wraps around the list the diff came from; a file that left the list (just committed) restarts at the top. */
   function stepChangedFile(path: string, step: 1 | -1): void {
     const git = workspace.activePane?.git;
-    if (!git?.files.length) return showToast('No changed files.');
-    const index = git.files.findIndex((file) => `${git.root}/${file.path}` === path);
-    const next = index === -1 ? 0 : (index + step + git.files.length) % git.files.length;
-    void editor.openDiff(git.root, git.files[next]);
+    const list = review ?? (git ? { root: git.root, base: null, files: git.files } : null);
+    if (!list?.files.length) return showToast('No changed files.');
+    const index = list.files.findIndex((file) => `${list.root}/${file.path}` === path);
+    const next = index === -1 ? 0 : (index + step + list.files.length) % list.files.length;
+    void editor.openDiff(list.root, list.files[next], list.base);
+  }
+
+  /** Lists files changed since `base` (committed or not); picking one opens its diff, ⌘⇧[ ⌘⇧] step through. */
+  async function reviewSince(root: string, base: DiffBase): Promise<void> {
+    const files = await gitChangesSince(root, base.rev).catch((error: unknown) => (showToast(`${error}`), null));
+    if (!files) return;
+    if (!files.length) return showToast(`No changes since ${base.label}.`);
+    palette.open(
+      `${files.length} files changed since ${base.label}…`,
+      'Enter open diff · ⌘⇧[ ⌘⇧] step through the list in the editor',
+      files.map((file) => ({
+        label: file.path,
+        detail: `${file.status} ${file.added || file.removed ? `+${file.added} −${file.removed}` : ''}`.trim(),
+        run: () => {
+          review = { root, base, files };
+          void editor.openDiff(root, file, base);
+        },
+      })),
+    );
+  }
+
+  async function compareToMain(): Promise<void> {
+    const root = workspace.activePane?.git?.root;
+    if (!root) return showToast('Focus a pane inside a git repo first.');
+    const base = await gitBranchBase(root).catch(() => null);
+    if (!base) return showToast('No main or master branch to compare with.');
+    await reviewSince(root, { rev: base.base, label: base.branch });
+  }
+
+  /** Includes commits Claude made, which the Changes list (diff against HEAD) does not show. */
+  async function sessionChanges(): Promise<void> {
+    const base = workspace.activePane?.sessionBase;
+    if (!base) return showToast('No Claude session seen in this pane yet.');
+    await reviewSince(base.root, { rev: base.head, label: `session start (${base.head.slice(0, 7)})` });
   }
 
   function copy(text: string): void {
@@ -301,6 +347,10 @@ async function main(): Promise<void> {
       const before = pane.claude?.state ?? null;
       pane.claude = (pane.id !== null && all[pane.id]) || null;
       pane.sessionId = pane.claude?.status?.session_id ?? pane.sessionId;
+      const sessionId = pane.claude?.status?.session_id;
+      if (sessionId && pane.sessionBase?.id !== sessionId && pane.git?.head) {
+        pane.sessionBase = { id: sessionId, root: pane.git.root, head: pane.git.head };
+      }
       const after = pane.claude?.state ?? null;
       if (after === 'done' && before !== 'done' && pane.queuedPrompt) sendQueuedPrompt(pane);
       if (
@@ -644,7 +694,7 @@ async function main(): Promise<void> {
   };
   byId('changes').addEventListener('click', (event) => {
     const changed = changedFileAt(event);
-    if (changed) void editor.openDiff(changed.root, changed.file);
+    if (changed) openChangedDiff(changed.root, changed.file);
   });
   byId('changes').addEventListener('contextmenu', (event) => {
     const changed = changedFileAt(event);
@@ -652,7 +702,7 @@ async function main(): Promise<void> {
     event.preventDefault();
     const path = `${changed.root}/${changed.file.path}`;
     void showMenu([
-      { text: 'Open diff', action: () => void editor.openDiff(changed.root, changed.file) },
+      { text: 'Open diff', action: () => openChangedDiff(changed.root, changed.file) },
       ...fileMenu(path, false),
     ]);
   });
@@ -789,6 +839,8 @@ async function main(): Promise<void> {
     { label: 'Font smaller', detail: '⌘-', run: () => zoom(config.fontSize - 1) },
     { label: 'Font reset', detail: '⌘0', run: () => zoom(defaultFontSize) },
     { label: 'Git: switch branch…', run: () => void switchBranch() },
+    { label: 'Git: compare branch to main (PR view)', run: () => void compareToMain() },
+    { label: 'Git: what this Claude session changed', run: () => void sessionChanges() },
     { label: 'Git: pull (fast-forward only)', run: () => runInShell('git pull --ff-only') },
     { label: 'Git: push branch', run: () => runInShell('git push -u origin HEAD') },
     { label: 'GitHub: create PR in browser', run: () => runInShell('gh pr create --web') },

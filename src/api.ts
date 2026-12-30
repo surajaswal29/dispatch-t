@@ -20,6 +20,8 @@ export interface GitInfo {
   ahead: number;
   behind: number;
   stash: number;
+  /** Commit HEAD points at; empty before the first commit. */
+  head: string;
 }
 
 export interface PrInfo {
@@ -82,7 +84,15 @@ export const ptyReset = () => invoke<void>('pty_reset');
 
 export const gitInfo = (cwd: string) => invoke<GitInfo | null>('git_info', { cwd });
 export const prInfo = (cwd: string) => invoke<PrInfo | null>('pr_info', { cwd });
-export const gitHeadFile = (root: string, path: string) => invoke<string>('git_head_file', { root, path });
+/** The file at HEAD, or at commit `rev`; empty when it did not exist there. */
+export const gitHeadFile = (root: string, path: string, rev?: string) =>
+  invoke<string>('git_head_file', { root, path, rev });
+export const gitFileDiff = (path: string) => invoke<string>('git_file_diff', { path });
+export const gitShow = (path: string, hash: string) => invoke<string>('git_show', { path, hash });
+export const gitBranchBase = (root: string) =>
+  invoke<{ base: string; branch: string } | null>('git_branch_base', { root });
+export const gitChangesSince = (root: string, base: string) =>
+  invoke<ChangedFile[]>('git_changes_since', { root, base });
 export interface BlameLine {
   /** Empty for a line that is not committed yet. */
   hash: string;

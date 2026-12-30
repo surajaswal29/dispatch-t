@@ -6,6 +6,7 @@ import {
   cacheMinutesLeft,
   findPathLinks,
   firstUnused,
+  lineChanges,
   parseLayout,
   parseOsc7,
   quotePaths,
@@ -167,4 +168,23 @@ test('wheel reports repeat once per line, in SGR or X10 encoding', () => {
   assert.equal(wheelReports(1, 5, 7, true), '\x1b[<65;5;7M');
   assert.equal(wheelReports(1, 5, 7, false), "\x1b[Ma%'");
   assert.equal(wheelReports(-1, 300, 7, false), "\x1b[M`\xff'");
+});
+
+test('reads added, changed and deleted line ranges from a zero-context diff', () => {
+  const diff = [
+    'diff --git a/a.ts b/a.ts',
+    '@@ -0,0 +1,2 @@',
+    '+new',
+    '@@ -5 +7 @@ function x() {',
+    '@@ -10,3 +12,0 @@',
+    '@@ -20,2 +15,4 @@',
+    '@@ -1 +0,0 @@',
+  ].join('\n');
+  assert.deepEqual(lineChanges(diff), [
+    { kind: 'added', from: 1, to: 2 },
+    { kind: 'modified', from: 7, to: 7 },
+    { kind: 'deleted', from: 12, to: 12 },
+    { kind: 'modified', from: 15, to: 18 },
+    { kind: 'deleted', from: 1, to: 1 },
+  ]);
 });

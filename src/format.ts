@@ -139,6 +139,27 @@ export function resolveIconName(manifest: IconManifest, name: string, isDir: boo
 }
 
 /** Dropped files as shell-safe arguments, e.g. `'/a/my shot.png' '/b/it'\''s.ts'`. */
+export interface LineChange {
+  kind: 'added' | 'modified' | 'deleted';
+  /** First and last line in the current file; a deletion marks the line it was removed after. */
+  from: number;
+  to: number;
+}
+
+/** Changed line ranges from the hunk headers (`@@ -a,b +c,d @@`) of a `git diff -U0`. */
+export function lineChanges(diff: string): LineChange[] {
+  const changes: LineChange[] = [];
+  for (const [, , oldCount = '1', start, newCount = '1'] of diff.matchAll(
+    /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm,
+  )) {
+    const from = Number(start);
+    const count = Number(newCount);
+    if (count === 0) changes.push({ kind: 'deleted', from: Math.max(from, 1), to: Math.max(from, 1) });
+    else changes.push({ kind: oldCount === '0' ? 'added' : 'modified', from, to: from + count - 1 });
+  }
+  return changes;
+}
+
 export function quotePaths(paths: string[]): string {
   return paths.map((path) => `'${path.replace(/'/g, `'\\''`)}'`).join(' ');
 }

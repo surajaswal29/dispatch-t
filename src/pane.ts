@@ -64,6 +64,8 @@ export class TermPane {
   cwd: string;
   /** Last Claude session seen here; saved with the layout so a restart can offer `claude --resume`. */
   sessionId: string | null = null;
+  /** HEAD when Dispatch first saw the current Claude session, for "what this session changed". */
+  sessionBase: { id: string; root: string; head: string } | null = null;
   /** Prompt to send when Claude next goes to done. */
   queuedPrompt: string | null = null;
   /** `PORT` for the shell; set before `start()`. */

@@ -26,6 +26,8 @@ pub struct GitInfo {
     ahead: u32,
     behind: u32,
     stash: u32,
+    /// Commit HEAD points at; empty before the first commit.
+    head: String,
 }
 
 #[derive(Serialize)]
@@ -182,6 +184,7 @@ struct Status {
     ahead: u32,
     behind: u32,
     stash: u32,
+    head: String,
 }
 
 /// Parses `git status --porcelain=v2 -z --branch --show-stash`. Fields before the path are
@@ -198,6 +201,14 @@ fn parse_status(out: &str) -> Status {
                 .map(|n| n.trim_start_matches(['+', '-']).parse().unwrap_or(0));
             status.ahead = counts.next().unwrap_or(0);
             status.behind = counts.next().unwrap_or(0);
+            continue;
+        }
+        if let Some(oid) = entry.strip_prefix("# branch.oid ") {
+            status.head = if oid == "(initial)" {
+                String::new()
+            } else {
+                oid.to_string()
+            };
             continue;
         }
         if let Some(n) = entry.strip_prefix("# stash ") {
@@ -232,6 +243,33 @@ fn parse_status(out: &str) -> Status {
         }
     }
     status
+}
+
+/// Parses `git diff --name-status -z`: a status (`M`, `A`, `D`, `R100`) then its path, or for a
+/// rename or copy the old path and then the new one, which is the one kept.
+fn parse_name_status(out: &str) -> Vec<ChangedFile> {
+    let mut files = Vec::new();
+    let mut entries = out.split('\0').filter(|e| !e.is_empty());
+    while let Some(code) = entries.next() {
+        let status = code.chars().next().unwrap_or('M').to_string();
+        if status == "R" || status == "C" {
+            entries.next();
+        }
+        if let Some(path) = entries.next() {
+            files.push(ChangedFile {
+                path: path.to_string(),
+                status,
+                added: 0,
+                removed: 0,
+            });
+        }
+    }
+    files
+}
+
+/// A commit id from the page; anything else could be read by git as an option or a range.
+fn is_commit_id(rev: &str) -> bool {
+    (4..=64).contains(&rev.len()) && rev.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Folds GitHub's check list into one word: fail, pending, pass, or empty when there are none.
@@ -333,6 +371,7 @@ pub async fn git_info(cwd: String) -> Option<GitInfo> {
         ahead: status.ahead,
         behind: status.behind,
         stash: status.stash,
+        head: status.head,
     })
 }
 
@@ -410,8 +449,99 @@ pub async fn list_files(root: String) -> Vec<String> {
 
 /// File content at HEAD, or empty for a file that is new since HEAD.
 #[tauri::command]
-pub async fn git_head_file(root: String, path: String) -> String {
-    git(&root, &["show", &format!("HEAD:{path}")]).unwrap_or_default()
+pub async fn git_head_file(root: String, path: String, rev: Option<String>) -> String {
+    let rev = rev
+        .filter(|r| is_commit_id(r))
+        .unwrap_or_else(|| "HEAD".into());
+    git(&root, &["show", &format!("{rev}:{path}")]).unwrap_or_default()
+}
+
+/// `git diff -U0` of one file against HEAD, for the change bars in the editor margin.
+#[tauri::command]
+pub async fn git_file_diff(path: String) -> String {
+    let Some((root, relative)) = repo_relative(&path) else {
+        return String::new();
+    };
+    git(&root, &["diff", "-U0", "HEAD", "--", &relative]).unwrap_or_default()
+}
+
+/// One commit's message, stats and patch, for "open this commit" from the blame hover.
+#[tauri::command]
+pub async fn git_show(path: String, hash: String) -> Result<String, String> {
+    if !is_commit_id(&hash) {
+        return Err("not a commit id".into());
+    }
+    let (root, _) = repo_relative(&path).ok_or("not in a git repo")?;
+    git_checked(&root, &["show", "--stat", "--patch", &hash])
+}
+
+#[derive(Serialize)]
+pub struct BranchBase {
+    /// Commit where this branch split from the default branch.
+    base: String,
+    /// The default branch it was compared with, such as `origin/main`.
+    branch: String,
+}
+
+/// Where HEAD split from the default branch: `origin/HEAD` when the remote has one, else a local
+/// `main` or `master`. None on the default branch itself is fine: the base is then HEAD.
+#[tauri::command]
+pub async fn git_branch_base(root: String) -> Option<BranchBase> {
+    let remote_head = git(
+        &root,
+        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    )
+    .map(|r| r.trim().to_string());
+    let branch = remote_head
+        .into_iter()
+        .chain(["main".into(), "master".into()])
+        .find(|b| {
+            git(
+                &root,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{b}^{{commit}}"),
+                ],
+            )
+            .is_some()
+        })?;
+    let base = git(&root, &["merge-base", "HEAD", &branch])?
+        .trim()
+        .to_string();
+    Some(BranchBase { base, branch })
+}
+
+/// Every file that differs between commit `base` and the working tree, committed or not, plus
+/// untracked files, with line counts. This is what a PR from here would show, uncommitted work included.
+#[tauri::command]
+pub async fn git_changes_since(root: String, base: String) -> Result<Vec<ChangedFile>, String> {
+    if !is_commit_id(&base) {
+        return Err("not a commit id".into());
+    }
+    let counts = parse_numstat(&git(&root, &["diff", &base, "--numstat"]).unwrap_or_default());
+    let mut files = parse_name_status(&git_checked(
+        &root,
+        &["diff", &base, "--name-status", "-z"],
+    )?);
+    let untracked =
+        git(&root, &["ls-files", "--others", "--exclude-standard", "-z"]).unwrap_or_default();
+    files.extend(
+        untracked
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(|path| ChangedFile {
+                path: path.to_string(),
+                status: "??".into(),
+                added: 0,
+                removed: 0,
+            }),
+    );
+    for file in &mut files {
+        (file.added, file.removed) = counts.get(&file.path).copied().unwrap_or_default();
+    }
+    Ok(files)
 }
 
 /// Last change to line `line` of the file on disk, for the editor header.
@@ -529,7 +659,33 @@ mod tests {
             ]
         );
         assert_eq!((status.ahead, status.behind, status.stash), (2, 1, 3));
+        assert_eq!(status.head, "abc");
         assert_eq!(parse_status(""), Status::default());
+    }
+
+    #[test]
+    fn name_status_keeps_the_new_path_of_renames() {
+        let files: Vec<_> =
+            parse_name_status("M\0src/a.ts\0R087\0old.ts\0new name.ts\0D\0gone.ts\0")
+                .into_iter()
+                .map(|f| (f.status, f.path))
+                .collect();
+        assert_eq!(
+            files,
+            vec![
+                ("M".into(), "src/a.ts".into()),
+                ("R".into(), "new name.ts".into()),
+                ("D".into(), "gone.ts".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_hex_ids_pass_as_commits() {
+        assert!(is_commit_id("7bf146df"));
+        assert!(!is_commit_id("--output=/tmp/x"));
+        assert!(!is_commit_id("main..HEAD"));
+        assert!(!is_commit_id("abc"));
     }
 
     #[test]

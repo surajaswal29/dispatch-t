@@ -12,15 +12,17 @@ import {
   fileSize,
   fileWatch,
   gitBlameLine,
+  gitFileDiff,
   gitHeadFile,
   githubUrl,
+  gitShow,
   readText,
   transcriptUnwatch,
   writeText,
 } from './api.ts';
 import { escapeHtml } from './bar.ts';
 import type { Config } from './config.ts';
-import { shortenHome, timeAgo } from './format.ts';
+import { lineChanges, shortenHome, timeAgo } from './format.ts';
 import { FilePreview } from './preview.ts';
 import { HAS_SOURCE, type PreviewKind, previewKind } from './preview-model.ts';
 import { MONACO_THEME_NAME, registerMonacoTheme } from './theme.ts';
@@ -56,7 +58,15 @@ interface OpenDocument {
   readOnly: boolean;
   /** Only the first 5 MB of a larger file is loaded, so it opens read-only. */
   partial: boolean;
+  /** What the diff's left side shows, such as `HEAD` or `origin/main`. */
+  baseLabel: string;
   savedVersion: number;
+}
+
+/** A commit to diff against instead of HEAD, with the name shown in the header. */
+export interface DiffBase {
+  rev: string;
+  label: string;
 }
 
 export interface EditorEvents {
@@ -85,8 +95,9 @@ export class EditorPanel {
   private reloadTimer: ReturnType<typeof setTimeout> | undefined;
   private discardArmed = false;
   private sideBySide = storage.get('diffSideBySide', true);
-  private blame = '';
+  private blameMark: monaco.editor.IEditorDecorationsCollection | null = null;
   private blameTimer: ReturnType<typeof setTimeout> | undefined;
+  private changeBars: monaco.editor.IEditorDecorationsCollection | null = null;
 
   constructor(
     el: HTMLElement,
@@ -113,6 +124,12 @@ export class EditorPanel {
     this.body.className = 'editor-body';
     this.el.append(header, this.body);
     this.renderLayoutButton();
+    monaco.editor.registerCommand('dispatch.showCommit', (_accessor, path: string, hash: string) => {
+      void gitShow(path, hash).then(
+        (text) => this.openText(`commit ${hash}`, text),
+        (error: unknown) => this.renderTitle(String(error)),
+      );
+    });
   }
 
   get isOpen(): boolean {
@@ -167,6 +184,7 @@ export class EditorPanel {
       editor.setPosition({ lineNumber: line, column: 1 });
     }
     editor.focus();
+    void this.loadChangeBars();
     return true;
   }
 
@@ -180,14 +198,17 @@ export class EditorPanel {
     editor.focus();
   }
 
-  async openDiff(root: string, file: ChangedFile): Promise<void> {
+  /** Diffs the file on disk against HEAD, or against `base` (where the branch split, where a session began). */
+  async openDiff(root: string, file: ChangedFile, base: DiffBase | null = null): Promise<void> {
     const path = `${root}/${file.path}`;
     const deleted = file.status === 'D';
     const [original, current] = await Promise.all([
-      gitHeadFile(root, file.path),
+      gitHeadFile(root, file.path, base?.rev),
       deleted ? Promise.resolve('') : readText(path).catch(() => ''),
     ]);
     const model = this.replaceDocument(path, current, original, deleted);
+    this.doc!.baseLabel = base?.label ?? 'HEAD';
+    this.renderTitle();
     const diff = this.ensureDiff();
     this.showOnly(diff.getContainerDomNode());
     diff.setModel({ original: this.doc!.original!, modified: model });
@@ -335,22 +356,62 @@ export class EditorPanel {
     this.blameTimer = setTimeout(() => void this.loadBlame(), BLAME_DELAY_MS);
   }
 
-  /** Unsaved edits shift line numbers away from the file on disk, so blame waits for a save. */
+  /**
+   * Grey text after the cursor line saying who last changed it; hovering the line shows the commit
+   * with a link to its full diff. Unsaved edits shift line numbers away from the file on disk, so
+   * blame waits for a save.
+   */
   private async loadBlame(): Promise<void> {
     const doc = this.doc;
-    const line = this.activeEditor()?.getPosition()?.lineNumber;
-    if (!doc || !line || doc.readOnly || this.isDirty()) return this.setBlame('');
+    const editor = this.activeEditor();
+    const line = editor?.getPosition()?.lineNumber;
+    if (!doc || !editor || !line || doc.readOnly || this.isDirty()) return this.clearBlame();
     const blame = await gitBlameLine(doc.path, line).catch(() => null);
-    if (doc !== this.doc) return;
-    if (!blame) return this.setBlame('');
-    if (!blame.hash) return this.setBlame('Not committed yet');
-    this.setBlame(`${blame.author}, ${timeAgo(blame.time, Date.now() / 1000)} · ${blame.summary} (${blame.hash})`);
+    if (doc !== this.doc || editor.getPosition()?.lineNumber !== line) return;
+    this.clearBlame();
+    if (!blame) return;
+    const when = timeAgo(blame.time, Date.now() / 1000);
+    const text = blame.hash ? `${blame.author}, ${when} · ${blame.summary}` : 'Not committed yet';
+    const link = `command:dispatch.showCommit?${encodeURIComponent(JSON.stringify([doc.path, blame.hash]))}`;
+    const hover = blame.hash
+      ? {
+          value: `**${blame.author}**, ${when}\n\n${blame.summary}\n\n[Open commit ${blame.hash}](${link})`,
+          isTrusted: true,
+        }
+      : undefined;
+    const end = editor.getModel()?.getLineMaxColumn(line) ?? 1;
+    this.blameMark = editor.createDecorationsCollection([
+      {
+        // `after` text sits at the range end; Monaco drops it on an empty range unless showIfCollapsed is set.
+        range: new monaco.Range(line, end, line, end),
+        options: {
+          isWholeLine: true,
+          showIfCollapsed: true,
+          after: { content: `    ${text}`, inlineClassName: 'inline-blame' },
+          hoverMessage: hover,
+        },
+      },
+    ]);
   }
 
-  private setBlame(text: string): void {
-    if (text === this.blame) return;
-    this.blame = text;
-    this.renderTitle();
+  private clearBlame(): void {
+    this.blameMark?.clear();
+    this.blameMark = null;
+  }
+
+  /** Added, changed and deleted lines against HEAD as bars in the margin; refreshed on open and save. */
+  private async loadChangeBars(): Promise<void> {
+    const doc = this.doc;
+    if (!doc || doc.original || doc.readOnly || !this.editor) return;
+    const changes = lineChanges(await gitFileDiff(doc.path).catch(() => ''));
+    if (doc !== this.doc) return;
+    this.changeBars ??= this.editor.createDecorationsCollection();
+    this.changeBars.set(
+      changes.map((change) => ({
+        range: new monaco.Range(change.from, 1, change.to, 1),
+        options: { isWholeLine: true, linesDecorationsClassName: `change-bar change-${change.kind}` },
+      })),
+    );
   }
 
   /** Save, note, GitHub and blame work the same in the plain editor and the right side of the diff. */
@@ -379,6 +440,7 @@ export class EditorPanel {
     this.doc.savedVersion = model.getAlternativeVersionId();
     this.renderTitle();
     this.scheduleBlame();
+    void this.loadChangeBars();
   }
 
   private isDirty(): boolean {
@@ -392,9 +454,17 @@ export class EditorPanel {
       originalText === null
         ? null
         : monaco.editor.createModel(originalText, undefined, monaco.Uri.parse(`head:${path}`));
-    this.doc = { path, model, original, readOnly, partial: false, savedVersion: model.getAlternativeVersionId() };
+    this.doc = {
+      path,
+      model,
+      original,
+      readOnly,
+      partial: false,
+      baseLabel: 'HEAD',
+      savedVersion: model.getAlternativeVersionId(),
+    };
     model.onDidChangeContent(() => {
-      this.blame = '';
+      this.clearBlame();
       this.renderTitle();
     });
     this.el.hidden = false;
@@ -415,7 +485,8 @@ export class EditorPanel {
     this.doc?.original?.dispose();
     this.doc = null;
     this.discardArmed = false;
-    this.blame = '';
+    this.clearBlame();
+    this.changeBars?.clear();
   }
 
   private renderTitle(message = ''): void {
@@ -427,13 +498,13 @@ export class EditorPanel {
           this.isDirty() ? '● unsaved' : '',
           doc.partial ? 'first 5 MB' : '',
           doc.readOnly ? 'read-only' : '',
-          doc.original ? 'diff vs HEAD' : '',
+          doc.original ? `diff vs ${doc.baseLabel}` : '',
         ]
       : [];
     const info = this.previewing?.info ?? '';
     this.title.innerHTML = `<span class="path">${escapeHtml(shortenHome(path, this.home))}</span>
       <span class="flags">${escapeHtml([...flags, message].filter(Boolean).join(' · '))}</span>
-      <span class="blame" title="${escapeHtml(this.blame || info)}">${escapeHtml(this.blame || info)}</span>`;
+      <span class="blame" title="${escapeHtml(info)}">${escapeHtml(info)}</span>`;
     for (const button of this.diffButtons) button.hidden = !doc?.original;
     this.renderSourceButton(path);
   }
