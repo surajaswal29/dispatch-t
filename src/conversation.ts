@@ -7,7 +7,7 @@ import { escapeHtml } from './format.ts';
 import { showToast } from './ui.ts';
 
 /** Fence names Claude uses, mapped to Monaco language ids. */
-const LANGUAGES: Record<string, string> = {
+export const LANGUAGES: Record<string, string> = {
   ts: 'typescript',
   tsx: 'typescript',
   js: 'javascript',
@@ -57,7 +57,11 @@ export class ConversationView {
   private autoScroll = true;
   private renderQueued = false;
 
-  constructor(private readonly events: ConversationEvents) {
+  /** `readOnly` drops the prompt box and the terminal button, for reading a past session. */
+  constructor(
+    private readonly events: ConversationEvents,
+    readOnly = false,
+  ) {
     this.el.className = 'pane-chat';
     this.el.innerHTML = `
       <div class="chat-toolbar">
@@ -86,6 +90,8 @@ export class ConversationView {
       <button type="submit" class="icon-button" title="Send" aria-label="Send"><i class="bi bi-send" aria-hidden="true"></i></button>`;
     this.prompt = form.querySelector('textarea')!;
     this.el.append(this.list, this.empty, this.permission, form);
+    form.hidden = readOnly;
+    this.el.querySelector<HTMLElement>('[data-act="terminal"]')!.hidden = readOnly;
 
     this.el.querySelector('.chat-toolbar')!.addEventListener('click', (event) => this.handleToolbar(event));
     this.search.oninput = () => this.applySearch();

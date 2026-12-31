@@ -391,6 +391,10 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   cursor: col-resize;
 }
 
+.gutter.gutter-vertical {
+  cursor: row-resize;
+}
+
 .gutter:hover {
   background: var(--accent);
 }
@@ -443,6 +447,11 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
 
 #palette-list li[aria-selected='true'] {
   background: var(--bg-active);
+}
+
+#palette-list li.marked > span::before {
+  content: '✓ ';
+  color: var(--green);
 }
 
 #palette-list mark {
@@ -806,6 +815,47 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   display: flex;
 }
 
+#stage:not(.empty) > #empty-state {
+  display: none;
+}
+
+#empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+#empty-state h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+}
+
+#empty-state p {
+  margin: 0 0 8px;
+}
+
+.empty-icon {
+  font-size: 40px;
+  opacity: 0.6;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.empty-actions kbd {
+  opacity: 0.7;
+}
+
 /* The frame takes the tab's colour so each tab's workspace is easy to tell apart. */
 .tab-panes {
   flex: 1;
@@ -816,17 +866,25 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   background: var(--bg);
 }
 
+/* Nested split containers; Split.js sets each child's flex-basis along the split's direction. */
+.pane-split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.pane-split.vertical {
+  flex-direction: column;
+}
+
 .pane {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border);
   opacity: 0.75;
-}
-
-.pane:last-child {
-  border-right: 0;
 }
 
 .pane.active {
@@ -1115,6 +1173,160 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   inset: 0;
 }
 
+/* Git change bars in the editor margin, and blame after the cursor line */
+.change-bar {
+  margin-left: 3px;
+  width: 3px !important;
+}
+
+.change-added {
+  background: var(--green);
+}
+
+.change-modified {
+  background: var(--blue);
+}
+
+/* A deletion has no line of its own, so it shows as a small wedge at the line it followed. */
+.change-deleted {
+  height: 6px !important;
+  background: var(--red);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.inline-blame {
+  color: var(--text-dim);
+  opacity: 0.7;
+  font-style: italic;
+}
+
+/* File preview */
+.preview {
+  overflow: auto;
+  background: var(--bg);
+}
+
+.preview :is(embed, iframe) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Pages without their own background expect white, as in a browser. */
+.preview iframe {
+  background: #fff;
+}
+
+.preview-md {
+  max-width: 900px;
+  padding: 16px 24px;
+}
+
+.preview-md img {
+  max-width: 100%;
+}
+
+.preview-image {
+  display: flex;
+  height: 100%;
+  overflow: auto;
+}
+
+/* margin: auto centres without clipping the top-left of a zoomed image, as centring alignment would. */
+.preview-image img {
+  margin: auto;
+  cursor: zoom-out;
+  background: #fff conic-gradient(#ddd 25%, transparent 0 50%, #ddd 0 75%, transparent 0) 0 0 / 16px 16px;
+}
+
+.preview-image.fit img {
+  max-width: 100%;
+  max-height: 100%;
+  cursor: zoom-in;
+}
+
+.preview-center {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 16px;
+}
+
+.preview-center video {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.preview-fallback {
+  align-content: center;
+  gap: 12px;
+  color: var(--text-dim);
+}
+
+.preview-fallback div {
+  display: flex;
+  gap: 8px;
+}
+
+.preview-fallback button {
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.preview-fallback button:hover {
+  background: var(--bg-hover);
+}
+
+.preview-table {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.preview-table input {
+  margin: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.preview-table-scroll {
+  flex: 1;
+  overflow: auto;
+}
+
+.preview-table table {
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.preview-table :is(th, td) {
+  padding: 3px 10px;
+  border: 1px solid var(--bg-hover);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.preview-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-raised);
+  cursor: pointer;
+}
+
+.preview-table th[aria-sort='ascending']::after {
+  content: ' ▲';
+}
+
+.preview-table th[aria-sort='descending']::after {
+  content: ' ▼';
+}
+
 #editor {
   position: relative;
 }
@@ -1136,6 +1348,21 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
 
 .pane {
   position: relative;
+}
+
+/* Shown on hover only, so it does not cover the terminal's top-right corner. */
+.pane-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 5;
+  background: var(--bg-raised);
+  opacity: 0;
+}
+
+.pane:hover > .pane-close,
+.pane-close:focus-visible {
+  opacity: 1;
 }
 
 .pane-search {
@@ -1648,4 +1875,188 @@ pre.diff {
 .item.view-toggle {
   color: var(--text-dim);
   text-decoration: underline dotted;
+}
+
+/* Past session viewer in the side panel */
+.session-view {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.session-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.session-meta {
+  color: var(--text-dim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.session-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.session-files summary {
+  cursor: pointer;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.session-files ul {
+  max-height: 140px;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-files button {
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: 12px var(--mono);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Staging checkboxes and the commit box under Changes */
+.change-row {
+  display: flex;
+  align-items: center;
+}
+
+.change-row .change {
+  padding-left: 4px;
+}
+
+.stage-toggle {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: 10px;
+  padding: 0;
+  border: 1px solid var(--text-dim);
+  border-radius: 3px;
+  background: none;
+  color: var(--bg);
+  font-size: 10px;
+  line-height: 12px;
+  cursor: pointer;
+}
+
+.stage-toggle[aria-checked='true'],
+.stage-toggle[aria-checked='mixed'] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.stage-toggle[aria-checked='true']::before {
+  content: '✓';
+}
+
+.stage-toggle[aria-checked='mixed']::before {
+  content: '−';
+}
+
+.commit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px 10px;
+}
+
+.commit-box textarea {
+  resize: vertical;
+  padding: 5px 7px;
+  border: 1px solid var(--bg-hover);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px var(--ui-font);
+}
+
+.commit-box textarea:focus-visible {
+  outline: 1px solid var(--accent);
+}
+
+.commit-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Worktree overview in the side panel */
+.wt-view {
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--bg);
+  font-size: 12px;
+}
+
+.wt-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.wt-table th {
+  color: var(--text-dim);
+  font-weight: 500;
+  text-align: left;
+}
+
+.wt-table :is(th, td) {
+  padding: 5px 8px 5px 0;
+  border-bottom: 1px solid var(--bg-hover);
+  vertical-align: top;
+}
+
+.wt-table tbody tr {
+  cursor: pointer;
+}
+
+.wt-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.wt-table small {
+  display: block;
+  color: var(--text-dim);
+}
+
+.wt-last {
+  max-width: 260px;
+  color: var(--text-dim);
+}
+
+.wt-view h3 {
+  margin: 16px 0 6px;
+  font-size: 12px;
+}
+
+.wt-clashes {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.wt-clashes li {
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.wt-check {
+  display: inline-flex;
+  margin-left: 6px;
+  color: var(--green);
+}
+
+.wt-check.bad {
+  color: var(--red);
 }

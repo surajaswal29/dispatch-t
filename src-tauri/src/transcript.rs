@@ -327,6 +327,31 @@ pub fn transcript_watch(
     Ok(())
 }
 
+/// Calls `on_change` whenever `path` changes, for live previews. Watches the parent folder,
+/// since editors often save by replacing the file, which ends a watch on the file itself.
+/// Shares `Watchers` with transcripts, so `transcript_unwatch` ends it.
+#[tauri::command]
+pub fn file_watch(
+    watchers: State<Watchers>,
+    key: String,
+    path: String,
+    on_change: Channel<()>,
+) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    let dir = target.parent().ok_or("no parent folder")?.to_path_buf();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if event.is_ok_and(|e| e.paths.contains(&target)) {
+            let _ = on_change.send(());
+        }
+    })
+    .map_err(err)?;
+    watcher
+        .watch(&dir, RecursiveMode::NonRecursive)
+        .map_err(err)?;
+    watchers.0.lock().unwrap().insert(key, watcher);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn transcript_unwatch(watchers: State<Watchers>, key: String) {
     watchers.0.lock().unwrap().remove(&key);

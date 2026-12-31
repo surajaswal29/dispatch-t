@@ -8,6 +8,10 @@ import { iconUrl } from './file-icons.ts';
 export interface TreeHandlers {
   open(path: string): void;
   menu(path: string, isDir: boolean): void;
+  /** Space: show the file in the panel, or hide it when it is already shown (like Finder's Quick Look). */
+  peek(path: string): void;
+  /** Escape: hide the panel. */
+  closePeek(): void;
 }
 
 interface NodeData {
@@ -32,6 +36,7 @@ export class FileTree {
       header: false,
       source: [],
       debugLevel: 1,
+      selectMode: 'multi',
       // Wunderbaum calls this with `{ type, tree, node }`, although its type definition says it gets the node.
       icon: (event) => {
         const { node } = event as unknown as { node: typeof event };
@@ -40,12 +45,22 @@ export class FileTree {
       lazyLoad: (e) => this.loadChildren((e.node.data as NodeData).path),
       click: (e) => {
         const data = e.node?.data as NodeData | undefined;
+        if (data && (e.event as MouseEvent).metaKey) {
+          e.node.setSelected(!e.node.isSelected());
+          return false;
+        }
         if (data && !data.isDir && e.info.region !== 'expander') handlers.open(data.path);
       },
       keydown: (e) => {
         const data = e.node?.data as NodeData | undefined;
-        if (e.info.canonicalName !== 'Enter' || !data || data.isDir) return;
-        handlers.open(data.path);
+        const key = e.info.canonicalName;
+        if (key === 'Escape') {
+          handlers.closePeek();
+          return;
+        }
+        if ((key !== 'Enter' && key !== ' ') || !data || data.isDir) return;
+        if (key === ' ') handlers.peek(data.path);
+        else handlers.open(data.path);
         return false;
       },
     });
@@ -58,14 +73,29 @@ export class FileTree {
     });
   }
 
+  /** Rows picked with ⌘+click, for mentioning several files at once. */
+  get selectedPaths(): string[] {
+    return this.tree.getSelectedNodes().map((node) => (node.data as NodeData).path);
+  }
+
+  focus(): void {
+    this.tree.setFocus();
+  }
+
+  clearSelection(): void {
+    this.tree.selectAll(false);
+  }
+
   collapseAll(): void {
     void this.tree.expandAll(false);
   }
 
-  setRoot(root: string): void {
+  /** Null empties the tree, when no pane is open. */
+  setRoot(root: string | null): void {
     if (root === this.root) return;
     this.root = root;
-    void this.refresh();
+    if (root) void this.refresh();
+    else void this.tree.load([]);
   }
 
   /** Changed files of the repo at `gitRoot`; call `refresh()` afterwards to repaint. */

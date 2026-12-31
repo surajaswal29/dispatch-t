@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { blockStatus, formatDuration, outputText, parseCommandMark, runningStatus } from './blocks.ts';
+import { blockStatus, formatDuration, jumpTarget, outputText, parseCommandMark, runningStatus } from './blocks.ts';
 
 test('reads command start and end marks', () => {
   assert.deepEqual(parseCommandMark('C'), { kind: 'start' });
@@ -42,4 +42,14 @@ test('joins wrapped rows and drops trailing blank rows', () => {
     getLine: (y: number) => rows[y] && { isWrapped: rows[y].isWrapped, translateToString: () => rows[y].text },
   };
   assert.equal(outputText(buffer, 0, 4), 'first part continued\nsecond');
+});
+
+test('jumps to the nearest command row above or below the viewport top', () => {
+  const rows = [3, 10, 25];
+  assert.equal(jumpTarget(rows, 10, -1), 3);
+  assert.equal(jumpTarget(rows, 10, 1), 25);
+  assert.equal(jumpTarget(rows, 12, -1), 10);
+  assert.equal(jumpTarget(rows, 2, -1), null);
+  assert.equal(jumpTarget(rows, 25, 1), null);
+  assert.equal(jumpTarget([], 0, 1), null);
 });

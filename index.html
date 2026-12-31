@@ -82,6 +82,13 @@
         <section class="side-section changes-section">
           <h2>Changes <span id="changes-count"></span></h2>
           <div id="changes"></div>
+          <form id="commit-box" class="commit-box" hidden>
+            <textarea rows="2" placeholder="Commit message · ⌘Enter commits the ticked files" aria-label="Commit message"></textarea>
+            <div class="commit-actions">
+              <button type="submit" class="chat-button">Commit</button>
+              <button type="button" class="chat-button" data-act="ask-claude" title="Type a request into the Claude prompt to write the message and commit">Ask Claude to write it</button>
+            </div>
+          </form>
         </section>
         <section class="side-section tree-section">
           <h2 class="section-header">
@@ -102,7 +109,18 @@
           <nav id="tabs" aria-label="Tabs"></nav>
           <button id="settings-button" class="icon-button" title="Settings (⌘,)" aria-label="Settings"><i class="bi bi-gear" aria-hidden="true"></i></button>
         </div>
-        <div id="stage"></div>
+        <div id="stage">
+          <section id="empty-state" aria-labelledby="empty-title">
+            <i class="bi bi-terminal empty-icon" aria-hidden="true"></i>
+            <h2 id="empty-title">No terminals open</h2>
+            <p>Start a shell, open a folder, or pick up a past Claude session.</p>
+            <div class="empty-actions">
+              <button type="button" class="chat-button" data-empty="new"><i class="bi bi-plus-lg" aria-hidden="true"></i> New terminal <kbd>⌘T</kbd></button>
+              <button type="button" class="chat-button" data-empty="folder"><i class="bi bi-folder2-open" aria-hidden="true"></i> Open folder…</button>
+              <button type="button" class="chat-button" data-empty="sessions"><i class="bi bi-clock-history" aria-hidden="true"></i> Resume a session…</button>
+            </div>
+          </section>
+        </div>
       </main>
       <aside id="editor" aria-label="Editor" hidden>
         <div id="editor-resizer" role="separator" aria-orientation="vertical" aria-label="Resize editor"></div>
@@ -162,19 +180,25 @@
       <h2 id="help-title">Shortcuts</h2>
       <table>
         <tbody>
-          <tr><th scope="row"><kbd>⌘P</kbd></th><td>Quick open a file (⌘Enter mentions it in Claude)</td></tr>
+          <tr><th scope="row"><kbd>⌘P</kbd></th><td>Quick open a file (⌘Enter mentions it in Claude; Tab marks several, Enter mentions them all)</td></tr>
+          <tr><th scope="row">Space in tree</th><td>Preview the file (Space or Esc hides it); images, Markdown, CSV, PDF, video and more open as previews</td></tr>
+          <tr><th scope="row"><kbd>⌘</kbd>+click in tree</th><td>Select several files, then right-click to mention them all</td></tr>
+          <tr><th scope="row"><kbd>⌘V</kbd> an image</th><td>Saves the screenshot and pastes its path for Claude</td></tr>
           <tr><th scope="row"><kbd>⌘⇧P</kbd></th><td>All commands</td></tr>
           <tr><th scope="row">Right-click</th><td>Menus on files, changes and the terminal</td></tr>
-          <tr><th scope="row"><kbd>⌘T</kbd> / <kbd>⌘D</kbd></th><td>New tab / split pane (drag the divider to resize)</td></tr>
+          <tr><th scope="row"><kbd>⌘T</kbd> / <kbd>⌘D</kbd> / <kbd>⌘⇧D</kbd></th><td>New tab / split right / split down (drag a divider to resize)</td></tr>
           <tr><th scope="row"><kbd>⌘W</kbd></th><td>Close editor or pane (asks again if Claude is working)</td></tr>
-          <tr><th scope="row"><kbd>⌘1–9</kbd>, <kbd>⌘[</kbd> <kbd>⌘]</kbd></th><td>Go to tab, previous / next pane</td></tr>
+          <tr><th scope="row"><kbd>⌘1–9</kbd>, <kbd>⌘[</kbd> <kbd>⌘]</kbd></th><td>Go to tab, previous / next pane in the tab</td></tr>
           <tr><th scope="row"><kbd>⌘F</kbd> / <kbd>⌘K</kbd></th><td>Find in terminal / clear</td></tr>
           <tr><th scope="row"><kbd>⌘=</kbd> <kbd>⌘-</kbd> <kbd>⌘0</kbd></th><td>Font bigger / smaller / reset</td></tr>
           <tr><th scope="row"><kbd>⌘B</kbd></th><td>Toggle sidebar</td></tr>
           <tr><th scope="row"><kbd>⌘J</kbd></th><td>Queue a prompt; it is sent when Claude is done</td></tr>
           <tr><th scope="row"><kbd>⇧Enter</kbd></th><td>New line in the Claude prompt</td></tr>
-          <tr><th scope="row"><kbd>⌘</kbd>+click</th><td>Open a link, or a file path in the editor</td></tr>
-          <tr><th scope="row">Drop files</th><td>Pastes their quoted paths (screenshots for Claude)</td></tr>
+          <tr><th scope="row"><kbd>⌘</kbd>+click</th><td>Open a link, or a file path in the editor (right-click one for more)</td></tr>
+          <tr><th scope="row"><kbd>⌘↑</kbd> / <kbd>⌘↓</kbd></th><td>Jump to the previous / next command in the terminal</td></tr>
+          <tr><th scope="row"><kbd>⌥</kbd>+drag</th><td>Select text even when Claude Code, vim or less own the mouse</td></tr>
+          <tr><th scope="row"><kbd>⌥</kbd>+click</th><td>Move the cursor to that spot at the shell prompt</td></tr>
+          <tr><th scope="row">Drop files</th><td>Pastes their quoted paths into the pane under the pointer; screenshots are copied first so macOS cannot delete them</td></tr>
           <tr><th scope="row"><kbd>⌘S</kbd></th><td>Save in the editor</td></tr>
           <tr><th scope="row"><kbd>⌘⇧[</kbd> <kbd>⌘⇧]</kbd></th><td>Previous / next changed file in the diff</td></tr>
           <tr><th scope="row"><kbd>⌘⇧N</kbd></th><td>In the editor: note for Claude on the selected lines</td></tr>

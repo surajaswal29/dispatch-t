@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::transcript::tool_detail;
@@ -56,11 +56,12 @@ pub fn read_dir(path: String) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
-/// Reads a text file for the editor; refuses large and binary files instead of freezing the view.
+/// Reads a text file for the editor; refuses binary files, and large ones unless `partial` asks
+/// for their first 5 MB, instead of freezing the view.
 #[tauri::command]
-pub fn read_text(path: String) -> Result<String, String> {
+pub fn read_text(path: String, partial: Option<bool>) -> Result<String, String> {
     let file = fs::File::open(&path).map_err(|e| e.to_string())?;
-    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_TEXT_BYTES {
+    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_TEXT_BYTES && partial != Some(true) {
         return Err("File is larger than 5 MB".into());
     }
     let mut bytes = Vec::new();
@@ -71,6 +72,35 @@ pub fn read_text(path: String) -> Result<String, String> {
         return Err("Binary file".into());
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[tauri::command]
+pub fn file_size(path: String) -> Result<u64, String> {
+    Ok(fs::metadata(path).map_err(|e| e.to_string())?.len())
+}
+
+/// Starts a helper app without waiting for it; a thread reaps it when it quits.
+fn spawn_detached(program: &str, args: &[&str]) -> Result<(), String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// macOS Quick Look, for files the panel cannot show (spreadsheets, Keynote, archives).
+#[tauri::command]
+pub fn quick_look(path: String) -> Result<(), String> {
+    spawn_detached("qlmanage", &["-p", &path])
+}
+
+/// Opens a file in its default app; the opener plugin's default permissions only allow URLs.
+#[tauri::command]
+pub fn open_default(path: String) -> Result<(), String> {
+    spawn_detached("open", &["--", &path])
 }
 
 #[tauri::command]
@@ -177,10 +207,98 @@ pub fn copy_text(text: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub fn paste_text() -> Result<String, String> {
+    let out = Command::new("pbpaste")
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Where dropped or pasted files from temp folders are copied so they outlive macOS's cleanup.
+fn attachments_dir() -> PathBuf {
+    home().join(".cache/dispatch/attachments")
+}
+
+/// macOS deletes files here soon after use, such as a screenshot dragged from its floating thumbnail.
+fn is_temp_path(path: &str) -> bool {
+    [
+        "/var/folders/",
+        "/private/var/folders/",
+        "/tmp/",
+        "/private/tmp/",
+    ]
+    .iter()
+    .any(|dir| path.starts_with(dir))
+}
+
+/// A new file path in the attachments folder; the time prefix keeps same-named files apart.
+fn attachment_path(name: &str) -> std::io::Result<PathBuf> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or_default();
+    fs::create_dir_all(attachments_dir())?;
+    Ok(attachments_dir().join(format!("{stamp}-{name}")))
+}
+
+/// Returns `paths` with each temp-folder file swapped for a copy in the attachments folder, so
+/// Claude can still read it later. A path that cannot be copied is returned unchanged.
+#[tauri::command]
+pub fn stable_paths(paths: Vec<String>) -> Vec<String> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let source = PathBuf::from(&path);
+            let Some(name) = source
+                .file_name()
+                .filter(|_| is_temp_path(&path) && source.is_file())
+            else {
+                return path;
+            };
+            let target = attachment_path(&name.to_string_lossy());
+            let copied = target.and_then(|t| fs::copy(&source, &t).map(|_| t));
+            if let Ok(target) = copied {
+                target.to_string_lossy().into_owned()
+            } else {
+                path
+            }
+        })
+        .collect()
+}
+
+/// Saves the raw request body (a pasted image, a diff, command output) as an attachment and
+/// returns its path. The `x-name` header gives the file name; only its last part is used.
+#[tauri::command]
+pub fn save_attachment(request: tauri::ipc::Request) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    let name = request
+        .headers()
+        .get("x-name")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|n| Path::new(n).file_name()?.to_str())
+        .unwrap_or("attachment");
+    let target = attachment_path(name).map_err(|e| e.to_string())?;
+    fs::write(&target, bytes).map_err(|e| e.to_string())?;
+    Ok(target.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_temp_folders_count_as_temp() {
+        assert!(is_temp_path(
+            "/var/folders/x/T/TemporaryItems/NSIRD_screencaptureui_1/a.png"
+        ));
+        assert!(is_temp_path("/private/tmp/a.png"));
+        assert!(!is_temp_path("/Users/me/Desktop/a.png"));
+        assert!(!is_temp_path("/tmpfoo/a.png"));
+    }
 
     #[test]
     fn permission_request_keeps_the_whole_command_and_caps_it() {

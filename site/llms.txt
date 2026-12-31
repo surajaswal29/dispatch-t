@@ -1,0 +1,38 @@
+# Dispatch
+
+> Dispatch is a free, open-source macOS terminal for running several Claude Code sessions side by side. It shows each session as needs you, working or done, puts every permission request in one sidebar queue, and gives each task its own git worktree.
+
+Facts:
+
+- Platform: macOS on Apple silicon. Not available for Intel Macs, Linux or Windows.
+- Price and licence: free, MIT licensed. The download is about 6 MB.
+- Requirements: zsh (the macOS default shell) and Claude Code installed as `claude`.
+- Agents: Claude Code only.
+- Every pane is the user's own zsh with their own dotfiles.
+- Dispatch never edits `~/.claude`. It passes its hooks with `--settings`, and only to the sessions it starts. It also runs the user's own status line.
+- The app is not signed with an Apple Developer ID yet. On first launch, right-click it and choose Open.
+- Built with Tauri (Rust), xterm.js and Monaco.
+
+Main features:
+
+- One sidebar queue for every permission request, with Approve and Reject, a Dock badge and notifications.
+- A git worktree per task: a new tab with its own colour, icon and PORT, the `.env` files copied, and Claude started. The worktree overview shows each worktree's Claude state and pull request, flags two worktrees that changed the same files, and checks with one click whether they merge cleanly.
+- Review in place: diff against HEAD, a note to Claude about the selected lines (Cmd+Shift+N), change bars, inline blame, compare the branch to main, everything one Claude session changed, and staging and committing from the sidebar.
+- Queue the next prompt (Cmd+J) for when Claude is done.
+- Browse, search, read, resume and fork past Claude sessions.
+- Split panes right or down (Cmd+D, Cmd+Shift+D), with the layout restored on launch.
+- Previews of Markdown, images, SVG, CSV, PDF, audio, video and HTML that reload when the file changes.
+- Command blocks with a result bar and run time, a conversation view (Cmd+E), and the 5-hour and 7-day usage limits with per-session context and cost.
+
+## Links
+
+- [Website](https://dispatch-t.vercel.app/): features, shortcuts and install steps
+- [Download](https://github.com/surajaswal29/dispatch-t/releases/latest): the latest `.dmg`
+- [Source code](https://github.com/surajaswal29/dispatch-t): the GitHub repository
+- [README](https://github.com/surajaswal29/dispatch-t/blob/main/README.md): install, build from source and how it works
+
+## Optional
+
+- [Contributing](https://github.com/surajaswal29/dispatch-t/blob/main/CONTRIBUTING.md): how to work on the code
+- [Issues](https://github.com/surajaswal29/dispatch-t/issues): bug reports and ideas
+- [Licence](https://github.com/surajaswal29/dispatch-t/blob/main/LICENSE): MIT

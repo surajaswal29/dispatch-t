@@ -1,6 +1,6 @@
 import type { IDecoration, IMarker, Terminal } from '@xterm/xterm';
 
-/** Output longer than this gets Copy and Open on its command row. */
+/** Output longer than this gets Copy, Open and Send on its command row. */
 export const LONG_OUTPUT_LINES = 40;
 /** xterm hides a decoration once its first row scrolls off the top, so the bar is drawn in short pieces. */
 const BAR_CHUNK_ROWS = 3;
@@ -54,15 +54,24 @@ export function outputText(buffer: BufferLines, start: number, end: number): str
   return trimmed.join('\n');
 }
 
-type OutputAction = 'copy' | 'open';
+/** The command row ⌘↑ / ⌘↓ scrolls to from viewport top `top`; null when there is none that way. */
+export function jumpTarget(commandRows: number[], top: number, direction: 1 | -1): number | null {
+  const rows = direction === 1 ? commandRows.filter((row) => row > top) : commandRows.filter((row) => row < top);
+  if (!rows.length) return null;
+  return direction === 1 ? Math.min(...rows) : Math.max(...rows);
+}
+
+export type OutputAction = 'copy' | 'open' | 'send';
 
 /**
  * Draws each finished command as a block: a separator above the next prompt, the time and result
  * on the command row, and a green or red bar beside the output. Decorations only; the terminal's
- * text and input are untouched, apart from the Copy and Open buttons on long output.
+ * text and input are untouched, apart from the Copy, Open and Send buttons on long output.
  */
 export class CommandBlocks {
   private pending: { head: IMarker; output: IMarker; startedAt: number; running?: IDecoration } | null = null;
+  /** Command rows for ⌘↑ / ⌘↓; xterm disposes a marker once its row leaves the scrollback. */
+  private commands: IMarker[] = [];
   // Plain fields, not parameter properties: node --test strips types and cannot run those.
   private readonly term: Terminal;
   private readonly onOutput: (text: string, action: OutputAction) => void;
@@ -84,6 +93,7 @@ export class CommandBlocks {
     const head = this.term.registerMarker(-1);
     if (!output || !head) return;
     const startedAt = performance.now();
+    this.commands.push(head);
     this.pending = { head, output, startedAt, running: this.drawRunning(head, startedAt) };
   }
 
@@ -109,6 +119,19 @@ export class CommandBlocks {
     this.drawHead(head, blockStatus(exitCode, performance.now() - startedAt), lines, output, end);
     this.drawBar(output, lines, exitCode);
     this.drawSeparator(end);
+  }
+
+  /** Scrolls the previous or next command row to the top; past the last command, back to the prompt. */
+  jump(direction: 1 | -1): void {
+    this.commands = this.commands.filter((marker) => !marker.isDisposed);
+    const buffer = this.term.buffer.active;
+    const row = jumpTarget(
+      this.commands.map((marker) => marker.line),
+      buffer.viewportY,
+      direction,
+    );
+    if (row !== null) this.term.scrollToLine(row);
+    else if (direction === 1) this.term.scrollToBottom();
   }
 
   private dropPending(): void {
@@ -140,7 +163,7 @@ export class CommandBlocks {
 
   private drawHead(head: IMarker, status: string, lines: number, output: IMarker, end: IMarker): void {
     const long = lines > LONG_OUTPUT_LINES;
-    const width = status.length + (long ? `${lines} lines  Copy  Open  `.length : 0) + 2;
+    const width = status.length + (long ? `${lines} lines  Copy  Open  Send  `.length : 0) + 2;
     const decoration = this.term.registerDecoration({
       marker: head,
       anchor: 'right',
@@ -153,7 +176,12 @@ export class CommandBlocks {
       if (long) {
         const count = document.createElement('span');
         count.textContent = `${lines} lines`;
-        row.append(count, this.button('Copy', 'copy', output, end), this.button('Open', 'open', output, end));
+        row.append(
+          count,
+          this.button('Copy', 'copy', output, end),
+          this.button('Open', 'open', output, end),
+          this.button('Send', 'send', output, end),
+        );
       }
       const result = document.createElement('span');
       result.textContent = status;

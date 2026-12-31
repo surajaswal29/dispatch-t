@@ -34,6 +34,11 @@ export function renderBar(pane: TermPane, home: string, nowSeconds: number): str
   const left = [item('dir', escapeHtml(shortenHome(pane.cwd, home)))];
   const { git, pr } = pane;
   if (git?.branch) left.push(item('branch', `⎇ ${escapeHtml(git.branch)}`));
+  if (git?.ahead || git?.behind) {
+    const sync = [git.ahead ? `↑${git.ahead}` : '', git.behind ? `↓${git.behind}` : ''].filter(Boolean).join(' ');
+    left.push(item('sync', sync, 'Commits ahead / behind the upstream branch'));
+  }
+  if (git?.stash) left.push(item('stash', `stash ${git.stash}`, 'Stashed changes'));
   if (git?.files.length) {
     left.push(
       item('diff', `${git.files.length} · <b class="add">+${git.added}</b> <b class="del">−${git.removed}</b>`),

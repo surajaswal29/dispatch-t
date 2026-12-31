@@ -3,14 +3,26 @@ import Split from 'split.js';
 import type { Config } from './config.ts';
 import { firstUnused, type PaneLayout, TAB_COLORS, TAB_ICONS, type TabLayout } from './format.ts';
 import { type PaneEvents, TermPane } from './pane.ts';
+import {
+  isSplit,
+  leaves,
+  mapTree,
+  type PaneNode,
+  removeAt,
+  type SplitDir,
+  type SplitNode,
+  splitAt,
+} from './pane-tree.ts';
 
 const PANE_GUTTER_PX = 5;
-const PANE_MIN_WIDTH_PX = 240;
+const PANE_MIN_SIZE_PX: Record<SplitDir, number> = { horizontal: 240, vertical: 120 };
 
 interface Tab {
   el: HTMLElement;
+  root: PaneNode<TermPane> | null;
+  /** The panes of `root` in reading order. */
   panes: TermPane[];
-  split: Split.Instance | null;
+  splits: Split.Instance[];
   /** Set by the user; null shows the first pane's folder. */
   name: string | null;
   /** One of `TAB_COLORS`; picked when the tab opens, changed from the tab's right-click menu. */
@@ -41,7 +53,9 @@ export class Workspace {
     private readonly config: Config,
     private readonly defaultCwd: string,
     private readonly events: WorkspaceEvents,
-  ) {}
+  ) {
+    this.syncEmpty();
+  }
 
   get panes(): TermPane[] {
     return this.tabs.flatMap((tab) => tab.panes);
@@ -52,12 +66,22 @@ export class Workspace {
     return this.activeTab?.panes ?? [];
   }
 
-  /** Opens a tab with one pane per saved pane; with none, one pane in the focused pane's folder. */
-  newTab(panes: PaneLayout[] = [], name: string | null = null, color?: string, icon?: string): void {
+  /**
+   * Opens a tab with one pane per saved pane, laid out as `split` says (side by side without it);
+   * with no panes, one pane in the focused pane's folder.
+   */
+  newTab(
+    panes: PaneLayout[] = [],
+    name: string | null = null,
+    color?: string,
+    icon?: string,
+    split?: PaneNode<number>,
+  ): void {
     const tab: Tab = {
       el: document.createElement('div'),
+      root: null,
       panes: [],
-      split: null,
+      splits: [],
       name,
       color:
         color ??
@@ -75,11 +99,29 @@ export class Workspace {
     tab.el.className = `tab-panes color-${tab.color}`;
     this.stage.append(tab.el);
     this.tabs.push(tab);
-    for (const pane of panes.length ? panes : [this.besideActive()]) this.addPane(tab, pane);
+    this.syncEmpty();
+    const created = (panes.length ? panes : [this.besideActive()]).map((layout) => this.createPane(tab, layout));
+    const sideBySide = {
+      dir: 'horizontal' as const,
+      children: created,
+      sizes: created.map(() => 100 / created.length),
+    };
+    this.setRoot(tab, split ? mapTree(split, (index) => created[index]) : created.length > 1 ? sideBySide : created[0]);
+    this.setActive(tab, created[0]);
+    this.relayout(tab);
+    for (const pane of created) this.start(pane);
   }
 
-  split(): void {
-    if (this.activeTab) this.addPane(this.activeTab, this.besideActive());
+  /** Splits the focused pane's space in two, the new pane right of it or below it; with no tab, opens one. */
+  split(dir: SplitDir = 'horizontal'): void {
+    const tab = this.activeTab;
+    const target = this.activePane;
+    if (!tab?.root || !target) return this.newTab();
+    const pane = this.createPane(tab, this.besideActive());
+    this.setRoot(tab, splitAt(tab.root, target, pane, dir));
+    this.relayout(tab);
+    this.setActive(tab, pane);
+    this.start(pane);
   }
 
   /** Each tab's panes, saved so the next launch reopens the same layout and offers to resume Claude. */
@@ -93,6 +135,7 @@ export class Workspace {
         ...(sessionId ? { session: sessionId } : {}),
         ...(port ? { port } : {}),
       })),
+      ...(tab.root && isSplit(tab.root) ? { split: mapTree(tab.root, (pane) => tab.panes.indexOf(pane)) } : {}),
     }));
   }
 
@@ -122,37 +165,49 @@ export class Workspace {
     return pane ? { cwd: pane.cwd, ...(pane.port ? { port: pane.port } : {}) } : { cwd: this.defaultCwd };
   }
 
+  /** The closed pane's space and, when it had focus, the focus go to its neighbour. */
   closePane(pane: TermPane | null = this.activePane): void {
     const tab = this.tabs.find((t) => pane && t.panes.includes(pane));
-    if (!pane || !tab) return;
-    tab.split?.destroy();
-    tab.split = null;
+    if (!pane || !tab?.root) return;
     pane.dispose();
-    tab.panes = tab.panes.filter((p) => p !== pane);
+    const { root, next } = removeAt(tab.root, pane);
+    this.setRoot(tab, root);
     this.relayout(tab);
-    if (tab.panes.length === 0) return this.removeTab(tab);
-    this.focusPane(tab.panes[0]);
+    if (!next) return this.removeTab(tab);
+    if (pane === this.activePane) this.focusPane(next);
+    else this.renderTabs();
   }
 
   private closeTab(tab: Tab): void {
-    tab.split?.destroy();
+    for (const split of tab.splits) split.destroy();
     for (const pane of tab.panes) pane.dispose();
     this.removeTab(tab);
   }
 
   /**
-   * Focus moves to the tab on the left only when the closed tab was the one on screen. The render
-   * cache is cleared because the replacement tab can look identical, and the old buttons would
-   * keep closing the removed tab.
+   * Focus moves to the tab on the left only when the closed tab was the one on screen; closing the
+   * last tab shows the empty state. The render cache is cleared because the replacement tab can
+   * look identical, and the old buttons would keep closing the removed tab.
    */
   private removeTab(tab: Tab): void {
     this.renderedTabs = '';
     tab.el.remove();
     const index = this.tabs.indexOf(tab);
     this.tabs.splice(index, 1);
-    if (this.tabs.length === 0) return this.newTab();
+    this.syncEmpty();
+    if (this.tabs.length === 0) {
+      this.activeTab = null;
+      this.activePane = null;
+      this.renderTabs();
+      return this.events.onActiveChange();
+    }
     if (tab !== this.activeTab) return this.renderTabs();
     this.focusPane(this.tabs[Math.max(0, index - 1)].panes[0]);
+  }
+
+  /** `#stage.empty` shows the "no terminals" screen instead of tabs. */
+  private syncEmpty(): void {
+    this.stage.classList.toggle('empty', this.tabs.length === 0);
   }
 
   selectTab(index: number): void {
@@ -160,9 +215,10 @@ export class Workspace {
     if (tab) this.focusPane(tab.panes[0]);
   }
 
-  /** Moves focus to the next (1) or previous (-1) pane across all tabs. */
+  /** Moves focus to the next (1) or previous (-1) pane in the tab on screen. */
   cyclePane(step: 1 | -1): void {
-    const panes = this.panes;
+    const panes = this.visiblePanes;
+    if (!panes.length) return;
     const index = this.activePane ? panes.indexOf(this.activePane) : 0;
     this.focusPane(panes[(index + step + panes.length) % panes.length]);
   }
@@ -264,7 +320,7 @@ export class Workspace {
   }
 
   /** A restored session is typed but not run, so Enter resumes it and Ctrl+C dismisses it. */
-  private addPane(tab: Tab, { cwd, session, port }: PaneLayout): void {
+  private createPane(tab: Tab, { cwd, session, port }: PaneLayout): TermPane {
     const pane = new TermPane(this.config, cwd, {
       onFocus: (p) => this.setActive(tab, p),
       onExit: (p) => this.closePane(p),
@@ -277,31 +333,53 @@ export class Workspace {
       pane.sessionId = session;
       pane.typeWhenReady(`claude --resume ${session}`);
     }
-    tab.split?.destroy();
-    tab.panes.push(pane);
-    tab.el.append(pane.el);
-    this.relayout(tab);
-    this.setActive(tab, pane);
-    void pane.start().then(() => pane.focus());
+    return pane;
+  }
+
+  /** Starts the shell once the pane is laid out, since the PTY opens at the pane's size. */
+  private start(pane: TermPane): void {
+    void pane.start().then(() => pane === this.activePane && pane.focus());
+  }
+
+  private setRoot(tab: Tab, root: PaneNode<TermPane> | null): void {
+    tab.root = root;
+    tab.panes = leaves(root);
   }
 
   /**
-   * Rebuilds the draggable dividers after a pane is added or removed, with equal widths.
-   * Split.js sizes through `flex-basis` so the flex layout of `.tab-panes` keeps working.
+   * Rebuilds the tab's nested split containers and their draggable dividers from `tab.root`,
+   * using each split's saved sizes. Split.js sizes through `flex-basis` so the flex layout keeps
+   * working. Steps:
+   * 1. Old dividers go first, so moved panes do not keep stale gutters beside them.
+   * 2. The containers are in the page before Split.js runs, because it measures them to enforce
+   *    the minimum size; outer splits run before inner ones for the same reason.
    */
   private relayout(tab: Tab): void {
-    tab.split?.destroy();
-    tab.split = null;
-    if (tab.panes.length < 2) return;
-    tab.split = Split(
-      tab.panes.map((p) => p.el),
-      {
+    for (const split of tab.splits) split.destroy();
+    const pending: [SplitNode<TermPane>, HTMLElement[]][] = [];
+    const build = (node: PaneNode<TermPane>): HTMLElement => {
+      if (!isSplit(node)) return node.el;
+      const el = document.createElement('div');
+      el.className = `pane-split ${node.dir}`;
+      const children = node.children.map(build);
+      el.append(...children);
+      pending.push([node, children]);
+      return el;
+    };
+    tab.el.replaceChildren(...(tab.root ? [build(tab.root)] : []));
+    tab.splits = pending.reverse().map(([node, children]) =>
+      Split(children, {
+        direction: node.dir,
+        sizes: node.sizes,
         gutterSize: PANE_GUTTER_PX,
-        minSize: PANE_MIN_WIDTH_PX,
+        minSize: PANE_MIN_SIZE_PX[node.dir],
         snapOffset: 0,
         elementStyle: (_dimension, size, gutterSize) => ({ 'flex-basis': `calc(${size}% - ${gutterSize}px)` }),
         gutterStyle: (_dimension, gutterSize) => ({ 'flex-basis': `${gutterSize}px` }),
-      },
+        onDragEnd: (sizes) => {
+          node.sizes = sizes;
+        },
+      }),
     );
   }
 

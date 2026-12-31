@@ -1,6 +1,7 @@
 mod files;
 mod git;
 mod pty;
+mod sessions;
 mod transcript;
 
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
@@ -46,6 +47,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(pty::Panes::default())
         .manage(transcript::Watchers::default())
         .invoke_handler(tauri::generate_handler![
@@ -63,16 +65,37 @@ pub fn run() {
             git::github_url,
             git::pr_list,
             git::git_branches,
+            git::git_diff,
+            git::git_file_diff,
+            git::git_show,
+            git::git_branch_base,
+            git::git_changes_since,
+            git::git_worktrees,
+            git::git_worktree_status,
+            git::git_merge_conflicts,
+            git::git_stage,
+            git::git_unstage,
+            git::git_discard,
+            git::git_commit,
             files::read_dir,
             files::read_text,
             files::write_text,
+            files::file_size,
+            files::quick_look,
+            files::open_default,
             files::read_config,
             files::write_config,
             files::claude_panes,
             files::copy_text,
+            files::paste_text,
+            files::stable_paths,
+            files::save_attachment,
             transcript::transcript_watch,
             transcript::transcript_unwatch,
+            transcript::file_watch,
             transcript::transcript_find,
+            sessions::sessions_list,
+            sessions::sessions_search,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

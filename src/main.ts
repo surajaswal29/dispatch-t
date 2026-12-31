@@ -6,20 +6,38 @@ import { Channel } from '@tauri-apps/api/core';
 import { homeDir } from '@tauri-apps/api/path';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { ask as askDialog, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 
 import {
+  type ChangedFile,
   claudePanes,
   copyText,
+  gitBranchBase,
   gitBranches,
+  gitChangesSince,
+  gitCommit,
+  gitDiff,
+  gitDiscard,
   gitInfo,
+  gitMergeConflicts,
+  gitStage,
+  gitUnstage,
   gitWorktreeAdd,
+  gitWorktreeStatus,
+  gitWorktrees,
   listFiles,
+  type PastSession,
   type PrInfo,
+  pasteText,
   prInfo,
   prList,
   ptyReset,
+  saveAttachment,
+  sessionsList,
+  sessionsSearch,
+  stablePaths,
   type TranscriptMessage,
   transcriptFind,
   transcriptUnwatch,
@@ -28,17 +46,28 @@ import {
 import { renderBar, renderQueue, STATE_LABELS } from './bar.ts';
 import { loadConfig } from './config.ts';
 import { ConversationView } from './conversation.ts';
-import { pendingTool, type TranscriptEvent } from './conversation-model.ts';
-import { EditorPanel } from './editor.ts';
+import { buildTurns, pendingTool, type TranscriptEvent } from './conversation-model.ts';
+import { turnText } from './conversation-render.ts';
+import { type DiffBase, EditorPanel } from './editor.ts';
 import { FileTree } from './file-tree.ts';
-import { parseLayout, quotePaths, resolvePathCandidates, TAB_COLORS } from './format.ts';
+import {
+  escapeHtml,
+  parseLayout,
+  quotePaths,
+  resolvePathCandidates,
+  shortenHome,
+  TAB_COLORS,
+  timeAgo,
+} from './format.ts';
 import { type MenuEntry, showMenu } from './menus.ts';
 import { Palette, type PaletteItem } from './palette.ts';
-import type { TermPane } from './pane.ts';
+import type { HoveredLink, TermPane } from './pane.ts';
+import { formatBytes } from './preview-model.ts';
 import { bindSettings } from './settings.ts';
 import { lineCounts, renderApprovals, renderChanges, renderSessions, renderUsage } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
 import { Workspace } from './workspace.ts';
+import { type Clash, findClashes, renderOverview } from './worktrees.ts';
 
 const CLAUDE_REFRESH_MS = 1000;
 const GIT_REFRESH_MS = 4000;
@@ -80,11 +109,17 @@ async function main(): Promise<void> {
   const editor = new EditorPanel(byId('editor'), config, home, {
     onStepChange: stepChangedFile,
     onNote: noteForClaude,
+    onMenu: (path) => void showMenu(fileMenu(path, false)),
   });
   const palette = new Palette(byId('palette') as HTMLDialogElement, () => workspace.activePane?.focus());
   const tree = new FileTree(byId('tree') as HTMLDivElement, {
     open: (path) => void editor.openFile(path),
-    menu: (path, isDir) => void showMenu(fileMenu(path, isDir)),
+    menu: (path, isDir) => void showMenu(fileMenu(path, isDir, tree.selectedPaths)),
+    peek: (path) => {
+      if (editor.isOpen && editor.currentPath === path) editor.close();
+      else void editor.openFile(path).then(() => tree.focus());
+    },
+    closePeek: () => editor.isOpen && editor.close(),
   });
   makeResizer(byId('editor-resizer'), byId('editor'), 'editorWidth', 320, 'right');
   makeResizer(byId('sidebar-resizer'), byId('sidebar'), 'sidebarWidth', 180, 'left');
@@ -95,8 +130,13 @@ async function main(): Promise<void> {
       void refreshGit();
     },
     onOpenPath: (pane, path, line) => void openPath(pane, path, line),
-    onOutput: (text, action) => (action === 'copy' ? copy(text) : editor.openText('Command output', text)),
+    onOutput: (text, action) => {
+      if (action === 'copy') copy(text);
+      else if (action === 'send') void attachText('command-output.txt', text);
+      else editor.openText('Command output', text);
+    },
     onActiveChange: () => {
+      if (!workspace.activePane) focusEmptyState();
       renderSidebar();
       void appWindow.setTitle(`${workspace.activeTabName || 'Dispatch'} — Dispatch`);
       void refreshGit();
@@ -150,16 +190,79 @@ async function main(): Promise<void> {
     }
   }
 
+  async function revealPath(pane: TermPane, path: string): Promise<void> {
+    for (const candidate of resolvePathCandidates(path, pane.cwd, pane.git?.root ?? null, home)) {
+      try {
+        return await revealItemInDir(candidate);
+      } catch {}
+    }
+    showToast(`Not found: ${path}`);
+  }
+
+  function linkMenu(pane: TermPane, link: HoveredLink | null): MenuEntry[] {
+    if (link?.kind === 'url') {
+      return [
+        { text: 'Open link', action: () => void openUrl(link.url) },
+        { text: 'Copy link', action: () => copy(link.url) },
+        'separator',
+      ];
+    }
+    if (link?.kind === 'path') {
+      return [
+        { text: 'Open file', action: () => void openPath(pane, link.path, link.line) },
+        { text: 'Reveal in Finder', action: () => void revealPath(pane, link.path) },
+        'separator',
+      ];
+    }
+    return [];
+  }
+
   /** `@path` mention for Claude, relative to the pane's folder when the file is inside it. */
   function mention(pane: TermPane, path: string): string {
     return `@${path.startsWith(`${pane.cwd}/`) ? path.slice(pane.cwd.length + 1) : path}`;
   }
 
-  function mentionPath(path: string): void {
-    const pane = workspace.activePane;
-    if (!pane) return;
-    pane.write(`${mention(pane, path)} `);
-    pane.focus();
+  /** The focused pane when Claude runs there, else a pane on screen running Claude, else the focused pane. */
+  function claudeTarget(): TermPane | null {
+    const active = workspace.activePane;
+    if (active?.claude?.state) return active;
+    return workspace.visiblePanes.find((p) => p.claude?.state) ?? active;
+  }
+
+  function mentionPaths(paths: string[]): void {
+    const pane = claudeTarget();
+    if (!pane || !paths.length) return;
+    pane.write(`${paths.map((path) => mention(pane, path)).join(' ')} `);
+    workspace.focusPane(pane);
+  }
+
+  const mentionPath = (path: string) => mentionPaths([path]);
+
+  /** Saves `text` (a diff, command output) as a file so Claude gets it as one `@path` mention. */
+  async function attachText(name: string, text: string): Promise<void> {
+    if (!text.trim()) return showToast('Nothing to send.');
+    try {
+      mentionPaths([await saveAttachment(name, new TextEncoder().encode(text))]);
+    } catch (error) {
+      showToast(`Could not attach: ${error}`);
+    }
+  }
+
+  function mentionChangedFiles(): void {
+    const git = workspace.activePane?.git;
+    if (!git?.files.length) return showToast('No changed files.');
+    mentionPaths(git.files.filter((file) => file.status !== 'D').map((file) => `${git.root}/${file.path}`));
+  }
+
+  async function attachDiff(): Promise<void> {
+    const root = workspace.activePane?.git?.root;
+    if (!root) return showToast('Focus a pane inside a git repo first.');
+    await attachText('changes.diff', await gitDiff(root).catch(() => ''));
+  }
+
+  async function attachFromDialog(): Promise<void> {
+    const picked = await openDialog({ multiple: true, defaultPath: workspace.activePane?.cwd });
+    if (picked) mentionPaths(picked);
   }
 
   /** Notes pile up as lines in the Claude prompt without sending, so several can go in one message. */
@@ -174,13 +277,56 @@ async function main(): Promise<void> {
     });
   }
 
-  /** Wraps around the Changes list; a file that left the list (just committed) restarts at the top. */
+  /** The file list the open diff came from, when it is not the Changes list (compare to main, session). */
+  let review: { root: string; base: DiffBase; files: ChangedFile[] } | null = null;
+
+  function openChangedDiff(root: string, file: ChangedFile): void {
+    review = null;
+    void editor.openDiff(root, file);
+  }
+
+  /** Wraps around the list the diff came from; a file that left the list (just committed) restarts at the top. */
   function stepChangedFile(path: string, step: 1 | -1): void {
     const git = workspace.activePane?.git;
-    if (!git?.files.length) return showToast('No changed files.');
-    const index = git.files.findIndex((file) => `${git.root}/${file.path}` === path);
-    const next = index === -1 ? 0 : (index + step + git.files.length) % git.files.length;
-    void editor.openDiff(git.root, git.files[next]);
+    const list = review ?? (git ? { root: git.root, base: null, files: git.files } : null);
+    if (!list?.files.length) return showToast('No changed files.');
+    const index = list.files.findIndex((file) => `${list.root}/${file.path}` === path);
+    const next = index === -1 ? 0 : (index + step + list.files.length) % list.files.length;
+    void editor.openDiff(list.root, list.files[next], list.base);
+  }
+
+  /** Lists files changed since `base` (committed or not); picking one opens its diff, ⌘⇧[ ⌘⇧] step through. */
+  async function reviewSince(root: string, base: DiffBase): Promise<void> {
+    const files = await gitChangesSince(root, base.rev).catch((error: unknown) => (showToast(`${error}`), null));
+    if (!files) return;
+    if (!files.length) return showToast(`No changes since ${base.label}.`);
+    palette.open(
+      `${files.length} files changed since ${base.label}…`,
+      'Enter open diff · ⌘⇧[ ⌘⇧] step through the list in the editor',
+      files.map((file) => ({
+        label: file.path,
+        detail: `${file.status} ${file.added || file.removed ? `+${file.added} −${file.removed}` : ''}`.trim(),
+        run: () => {
+          review = { root, base, files };
+          void editor.openDiff(root, file, base);
+        },
+      })),
+    );
+  }
+
+  async function compareToMain(): Promise<void> {
+    const root = workspace.activePane?.git?.root;
+    if (!root) return showToast('Focus a pane inside a git repo first.');
+    const base = await gitBranchBase(root).catch(() => null);
+    if (!base) return showToast('No main or master branch to compare with.');
+    await reviewSince(root, { rev: base.base, label: base.branch });
+  }
+
+  /** Includes commits Claude made, which the Changes list (diff against HEAD) does not show. */
+  async function sessionChanges(): Promise<void> {
+    const base = workspace.activePane?.sessionBase;
+    if (!base) return showToast('No Claude session seen in this pane yet.');
+    await reviewSince(base.root, { rev: base.head, label: `session start (${base.head.slice(0, 7)})` });
   }
 
   function copy(text: string): void {
@@ -190,12 +336,22 @@ async function main(): Promise<void> {
     );
   }
 
-  function fileMenu(path: string, isDir: boolean): MenuEntry[] {
+  /** `selection` is the tree's ⌘+click selection; right-clicking one of several offers to mention them all. */
+  function fileMenu(path: string, isDir: boolean, selection: string[] = []): MenuEntry[] {
     const root = workspace.activePane?.git?.root;
     const relative = root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null;
+    const several = selection.length > 1 && selection.includes(path);
     return [
       ...(isDir ? [] : [{ text: 'Open', action: () => void editor.openFile(path) }]),
-      { text: 'Mention in Claude (@path)', action: () => mentionPath(path) },
+      several
+        ? {
+            text: `Mention ${selection.length} selected in Claude`,
+            action: () => {
+              mentionPaths(selection);
+              tree.clearSelection();
+            },
+          }
+        : { text: 'Mention in Claude (@path)', action: () => mentionPath(path) },
       'separator',
       { text: 'Copy path', action: () => copy(path) },
       ...(relative ? [{ text: 'Copy relative path', action: () => copy(relative) }] : []),
@@ -213,6 +369,10 @@ async function main(): Promise<void> {
       const before = pane.claude?.state ?? null;
       pane.claude = (pane.id !== null && all[pane.id]) || null;
       pane.sessionId = pane.claude?.status?.session_id ?? pane.sessionId;
+      const sessionId = pane.claude?.status?.session_id;
+      if (sessionId && pane.sessionBase?.id !== sessionId && pane.git?.head) {
+        pane.sessionBase = { id: sessionId, root: pane.git.root, head: pane.git.head };
+      }
       const after = pane.claude?.state ?? null;
       if (after === 'done' && before !== 'done' && pane.queuedPrompt) sendQueuedPrompt(pane);
       if (
@@ -488,6 +648,244 @@ async function main(): Promise<void> {
     pane.submitPrompt(text);
   }
 
+  // @step - 3b past sessions
+  const SESSION_WATCH_KEY = 'session';
+
+  /** Sessions of the focused repo and all its worktrees, or of every project with `all`. */
+  async function browseSessions(all: boolean): Promise<void> {
+    const root = workspace.activePane?.git?.root;
+    if (!all && !root) return showToast('Focus a pane inside a git repo first, or browse all sessions.');
+    const roots = all || !root ? [] : await gitWorktrees(root);
+    pickSession(await sessionsList(roots), all ? 'all projects' : 'this repo');
+  }
+
+  function searchSessions(): void {
+    palette.ask('Search past sessions…', 'Enter searches prompts and replies in every session', (query) => {
+      if (!query.trim()) return workspace.activePane?.focus();
+      showToast('Searching sessions…');
+      void sessionsSearch(query, []).then((found) => pickSession(found, `sessions mentioning “${query.trim()}”`));
+    });
+  }
+
+  const paneForSession = (id: string) => workspace.panes.find((pane) => pane.sessionId === id) ?? null;
+
+  function pickSession(sessions: PastSession[], scope: string): void {
+    if (!sessions.length) return showToast(`No ${scope}.`);
+    const now = Date.now() / 1000;
+    palette.open(
+      `${sessions.length} in ${scope}…`,
+      'Enter read · ⌘Enter resume in a new tab',
+      sessions.map((session) => ({
+        label: session.snippet ? `${session.title} · ${session.snippet}` : session.title,
+        detail: [
+          paneForSession(session.id) ? '● open' : '',
+          session.branch,
+          timeAgo(session.modified, now),
+          shortenHome(session.cwd, home),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        run: (withMod) => (withMod ? resumeSession(session, false) : openSession(session)),
+      })),
+    );
+  }
+
+  /** A session already open in a pane is focused there instead, so two Claudes never share one session. */
+  function resumeSession(session: PastSession, fork: boolean): void {
+    const open = paneForSession(session.id);
+    if (open && !fork) return workspace.focusPane(open);
+    workspace.newTab([{ cwd: session.cwd }]);
+    workspace.activePane?.typeWhenReady(
+      `claude --resume ${quotePaths([session.id])}${fork ? ' --fork-session' : ''}\r`,
+    );
+  }
+
+  /** Read-only conversation in the side panel, kept live in case the session is still running. */
+  function openSession(session: PastSession): void {
+    let events: TranscriptEvent[] = [];
+    let open = true;
+    const view = new ConversationView(
+      {
+        onSubmit: () => {},
+        onPermission: () => {},
+        onShowTerminal: () => {},
+        onOpenFile: (path) => void editor.openFile(path),
+      },
+      true,
+    );
+    const el = document.createElement('div');
+    el.className = 'session-view';
+    const head = document.createElement('div');
+    head.className = 'session-head';
+    const started = session.started ? new Date(session.started).toLocaleString() : '';
+    head.innerHTML = `<div class="session-meta">${escapeHtml(
+      [session.branch, started, formatBytes(session.size), shortenHome(session.cwd, home)].filter(Boolean).join(' · '),
+    )}</div>
+      <div class="session-actions">
+        <button type="button" class="chat-button" data-act="resume" title="Resume in a new tab (claude --resume)"><i class="bi bi-play" aria-hidden="true"></i> Resume</button>
+        <button type="button" class="chat-button" data-act="fork" title="Continue as a new session, leaving this one as it is (--fork-session)"><i class="bi bi-signpost-split" aria-hidden="true"></i> Fork</button>
+        <button type="button" class="chat-button" data-act="attach" title="Send this conversation as a file to the Claude in the focused pane"><i class="bi bi-paperclip" aria-hidden="true"></i> Attach to Claude</button>
+      </div>
+      <details class="session-files" hidden><summary></summary><ul></ul></details>`;
+    const files = head.querySelector<HTMLDetailsElement>('.session-files')!;
+    head.onclick = (event) => {
+      const target = event.target as HTMLElement;
+      const path = target.closest<HTMLElement>('[data-path]')?.dataset.path;
+      if (path) return void editor.openFile(path);
+      const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (act === 'resume' || act === 'fork') resumeSession(session, act === 'fork');
+      if (act === 'attach')
+        void attachText(`session-${session.id.slice(0, 8)}.md`, buildTurns(events).map(turnText).join('\n\n---\n\n'));
+    };
+    const renderFiles = () => {
+      const paths = [...new Set(events.flatMap((e) => (e.kind === 'file_change' ? [e.path] : [])))];
+      files.hidden = !paths.length;
+      files.querySelector('summary')!.textContent = `${paths.length} file${paths.length === 1 ? '' : 's'} changed`;
+      setHtml(
+        files.querySelector('ul')!,
+        paths
+          .map(
+            (p) =>
+              `<li><button type="button" data-path="${escapeHtml(p)}">${escapeHtml(shortenHome(p, home))}</button></li>`,
+          )
+          .join(''),
+      );
+    };
+    el.append(head, view.el);
+    const channel = new Channel<TranscriptMessage>();
+    channel.onmessage = (message) => {
+      if (!open) return;
+      if (message.reset) events = [];
+      if (message.events) events.push(...message.events);
+      view.setEvents(events);
+      renderFiles();
+    };
+    editor.openView(session.title, el, () => {
+      open = false;
+      void transcriptUnwatch(SESSION_WATCH_KEY);
+    });
+    transcriptWatch(SESSION_WATCH_KEY, session.path, channel).catch((error: unknown) =>
+      showToast(`Could not read the session: ${error}`),
+    );
+  }
+
+  // @step - 3c worktree overview, staging and commit
+  /** A pane whose repo is `path`, or whose folder is inside it (panes in hidden tabs have no git info). */
+  function paneInWorktree(path: string): TermPane | null {
+    return (
+      workspace.panes.find((pane) => pane.git?.root === path) ??
+      workspace.panes.find((pane) => pane.cwd === path || pane.cwd.startsWith(`${path}/`)) ??
+      null
+    );
+  }
+
+  async function worktreeOverview(): Promise<void> {
+    const root = workspace.activePane?.git?.root;
+    if (!root) return showToast('Focus a pane inside a git repo first.');
+    showToast('Reading worktrees…');
+    const rows = await gitWorktreeStatus(root);
+    const clashes = findClashes(rows);
+    const el = document.createElement('div');
+    el.className = 'wt-view';
+    el.innerHTML = renderOverview(
+      rows,
+      clashes,
+      (row) => {
+        const pane = paneInWorktree(row.path);
+        const state = pane?.claude?.state;
+        const pr = pane?.pr;
+        return {
+          claude: state ? STATE_LABELS[state] : '',
+          pr: pr ? `#${pr.number} ${pr.checks || pr.state.toLowerCase()}` : '',
+        };
+      },
+      home,
+      Date.now() / 1000,
+    );
+    el.onclick = (event) => {
+      const target = event.target as HTMLElement;
+      const clash = target.closest<HTMLElement>('[data-clash]')?.dataset.clash;
+      const slot = target.closest<HTMLElement>('.wt-check');
+      if (clash !== undefined && slot) return void checkClash(root, clashes[Number(clash)], slot);
+      const path = target.closest<HTMLElement>('tr[data-path]')?.dataset.path;
+      if (!path) return;
+      const pane = paneInWorktree(path);
+      if (pane) workspace.focusPane(pane);
+      else workspace.newTab([{ cwd: path }]);
+    };
+    editor.openView(`Worktrees of ${shortenHome(rows[0]?.path ?? root, home)}`, el, () => {});
+  }
+
+  async function checkClash(root: string, clash: Clash, slot: HTMLElement): Promise<void> {
+    slot.textContent = 'Checking…';
+    try {
+      const conflicts = await gitMergeConflicts(root, clash.a.head, clash.b.head);
+      slot.textContent = conflicts.length ? `Conflicts in ${conflicts.join(', ')}` : 'Committed work merges cleanly';
+      slot.classList.toggle('bad', conflicts.length > 0);
+    } catch (error) {
+      slot.textContent = `Check failed: ${error}`;
+    }
+  }
+
+  async function gitAction(run: () => Promise<unknown>): Promise<void> {
+    await run().catch((error: unknown) => showToast(`${error}`));
+    await refreshGit();
+  }
+
+  /** A fully staged file is unstaged; an unstaged or half-staged one is staged whole. */
+  function toggleStaged(root: string, file: ChangedFile): void {
+    const fullyStaged = file.staged && !file.unstaged;
+    void gitAction(() => (fullyStaged ? gitUnstage(root, [file.path]) : gitStage(root, [file.path])));
+  }
+
+  /** New, renamed and untracked files are not offered: HEAD has no version to go back to. */
+  const canDiscard = (file: ChangedFile) => !/^(\?\?|A|R|C)/.test(file.status);
+
+  async function discardChanges(root: string, file: ChangedFile): Promise<void> {
+    const sure = await askDialog(`Discard all changes to ${file.path}? This cannot be undone.`, {
+      title: 'Discard changes',
+      kind: 'warning',
+      okLabel: 'Discard',
+    });
+    if (sure) await gitAction(() => gitDiscard(root, [file.path]));
+  }
+
+  const commitBox = byId('commit-box') as HTMLFormElement;
+  const commitMessage = commitBox.querySelector('textarea')!;
+
+  async function commitStaged(): Promise<void> {
+    const git = workspace.activePane?.git;
+    if (!git) return;
+    if (!git.files.some((file) => file.staged)) return showToast('Nothing staged. Tick files in Changes first.');
+    try {
+      showToast((await gitCommit(git.root, commitMessage.value)) || 'Committed');
+      commitMessage.value = '';
+    } catch (error) {
+      showToast(`Commit failed: ${error}`);
+    }
+    await refreshGit();
+  }
+
+  /** Typed, not sent, so the request can be edited first. */
+  function askClaudeToCommit(): void {
+    const pane = claudeTarget();
+    if (!pane?.claude?.state) return showToast('Start claude in a pane first.');
+    pane.write('Write a commit message for the staged changes (git diff --cached) and commit them. ');
+    workspace.focusPane(pane);
+  }
+
+  commitBox.onsubmit = (event) => {
+    event.preventDefault();
+    void commitStaged();
+  };
+  commitMessage.onkeydown = (event) => {
+    if (event.key === 'Enter' && event.metaKey) {
+      event.preventDefault();
+      void commitStaged();
+    }
+  };
+  commitBox.querySelector<HTMLElement>('[data-act="ask-claude"]')!.onclick = askClaudeToCommit;
+
   // @step - 4 rendering
   let savedLayout = '';
   function render(): void {
@@ -523,7 +921,11 @@ async function main(): Promise<void> {
       git?.files.length ? `${git.files.length} ${lineCounts(git.added, git.removed)}` : '',
     );
     renderChanges(byId('changes'), git);
-    if (!active) return;
+    byId('commit-box').hidden = !git?.files.length;
+    if (!active) {
+      treeSignature = '';
+      return tree.setRoot(null);
+    }
     const signature = `${git?.root}\n${(git?.files ?? []).map((f) => `${f.status} ${f.path}`).join('\n')}`;
     if (signature !== treeSignature) {
       treeSignature = signature;
@@ -555,16 +957,27 @@ async function main(): Promise<void> {
     return git && file ? { root: git.root, file } : null;
   };
   byId('changes').addEventListener('click', (event) => {
+    const git = workspace.activePane?.git;
+    const stage = (event.target as HTMLElement).closest<HTMLElement>('[data-stage]')?.dataset.stage;
+    const staged = git?.files[Number(stage)];
+    if (git && staged) return toggleStaged(git.root, staged);
     const changed = changedFileAt(event);
-    if (changed) void editor.openDiff(changed.root, changed.file);
+    if (changed) openChangedDiff(changed.root, changed.file);
   });
   byId('changes').addEventListener('contextmenu', (event) => {
     const changed = changedFileAt(event);
     if (!changed) return;
     event.preventDefault();
     const path = `${changed.root}/${changed.file.path}`;
+    const { root, file } = changed;
+    const fullyStaged = file.staged && !file.unstaged;
     void showMenu([
-      { text: 'Open diff', action: () => void editor.openDiff(changed.root, changed.file) },
+      { text: 'Open diff', action: () => openChangedDiff(root, file) },
+      fullyStaged
+        ? { text: 'Unstage', action: () => void gitAction(() => gitUnstage(root, [file.path])) }
+        : { text: 'Stage', action: () => void gitAction(() => gitStage(root, [file.path])) },
+      ...(canDiscard(file) ? [{ text: 'Discard changes…', action: () => void discardChanges(root, file) }] : []),
+      'separator',
       ...fileMenu(path, false),
     ]);
   });
@@ -573,21 +986,34 @@ async function main(): Promise<void> {
     const pane = workspace.panes.find((p) => p.el.contains(target)) ?? null;
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
     if (action === 'toggle-view') return toggleConversation(pane);
+    if (pane && action === 'close-pane') {
+      if (confirmClose([pane], 'Claude is still working in this pane. Click × again to close it.')) {
+        workspace.closePane(pane);
+      }
+      return;
+    }
     if (pane && action?.startsWith('queue-')) return handleQueueAction(pane, action);
     const url = target.closest<HTMLElement>('[data-url]')?.dataset.url;
     if (url) void openUrl(url);
   });
   byId('stage').addEventListener('contextmenu', (event) => {
-    const pane = workspace.activePane;
-    if (!pane || !(event.target as HTMLElement).closest('.pane-term')) return;
+    const target = event.target as HTMLElement;
+    const pane = workspace.panes.find((p) => p.el.contains(target));
+    if (!pane || !target.closest('.pane-term')) return;
     event.preventDefault();
+    workspace.focusPane(pane);
     const selection = pane.term.getSelection();
     void showMenu([
-      ...(selection ? [{ text: 'Copy', action: () => copy(selection) }, 'separator' as const] : []),
+      ...linkMenu(pane, pane.hoveredLink),
+      ...(selection ? [{ text: 'Copy', action: () => copy(selection) }] : []),
+      { text: 'Paste', action: () => void pasteText().then((text) => pane.term.paste(text)) },
+      { text: 'Select All', action: () => pane.term.selectAll() },
+      'separator',
       { text: 'Find…', action: () => pane.openSearch() },
       { text: 'Clear', action: () => pane.clear() },
       'separator',
-      { text: 'Split pane', action: () => workspace.split() },
+      { text: 'Split right', action: () => workspace.split('horizontal') },
+      { text: 'Split down', action: () => workspace.split('vertical') },
       { text: 'Close pane', action: closeFocused },
     ]);
   });
@@ -656,11 +1082,13 @@ async function main(): Promise<void> {
     const files = await listFiles(root);
     palette.open(
       `Open file in ${pane.label}…`,
-      'Enter open · ⌘Enter mention in Claude',
+      'Enter open · ⌘Enter mention in Claude · Tab mark several, then Enter mentions them all',
       files.map((relative) => ({
         label: relative,
         run: (withMod) => (withMod ? mentionPath(`${root}/${relative}`) : void editor.openFile(`${root}/${relative}`)),
       })),
+      '',
+      (items) => mentionPaths(items.map((item) => `${root}/${item.label}`)),
     );
   }
 
@@ -680,7 +1108,9 @@ async function main(): Promise<void> {
     { label: 'Quick open file', detail: '⌘P', run: () => void quickOpen() },
     { label: 'New tab', detail: '⌘T', run: () => workspace.newTab() },
     { label: 'Rename tab', detail: 'double-click tab', run: renameTab },
-    { label: 'Split pane', detail: '⌘D', run: () => workspace.split() },
+    { label: 'Split pane right', detail: '⌘D', run: () => workspace.split('horizontal') },
+    { label: 'Split pane down', detail: '⌘⇧D', run: () => workspace.split('vertical') },
+    { label: 'Open folder in a new tab…', run: () => void openFolder() },
     { label: 'New worktree tab (branch, .env files, PORT, claude)', run: newWorktreeTab },
     { label: 'Close pane or editor', detail: '⌘W', run: closeFocused },
     { label: 'Queue prompt for when Claude is done', detail: '⌘J', run: queuePrompt },
@@ -693,14 +1123,30 @@ async function main(): Promise<void> {
     { label: 'Font smaller', detail: '⌘-', run: () => zoom(config.fontSize - 1) },
     { label: 'Font reset', detail: '⌘0', run: () => zoom(defaultFontSize) },
     { label: 'Git: switch branch…', run: () => void switchBranch() },
+    { label: 'Git: compare branch to main (PR view)', run: () => void compareToMain() },
+    { label: 'Git: what this Claude session changed', run: () => void sessionChanges() },
+    { label: 'Git: worktree overview and clashes', run: () => void worktreeOverview() },
+    {
+      label: 'Git: commit ticked files',
+      run: () => {
+        if (byId('sidebar').hidden) toggleSidebar();
+        commitMessage.focus();
+      },
+    },
     { label: 'Git: pull (fast-forward only)', run: () => runInShell('git pull --ff-only') },
     { label: 'Git: push branch', run: () => runInShell('git push -u origin HEAD') },
     { label: 'GitHub: create PR in browser', run: () => runInShell('gh pr create --web') },
     { label: 'GitHub: check out a PR…', run: () => void checkoutPr() },
     { label: 'GitHub: watch PR checks', run: () => runInShell('gh pr checks --watch') },
     { label: 'GitHub: open repo in browser', run: () => runInShell('gh browse') },
+    { label: 'Claude: mention all changed files', run: mentionChangedFiles },
+    { label: 'Claude: attach the uncommitted diff', run: () => void attachDiff() },
+    { label: 'Claude: attach files from anywhere…', run: () => void attachFromDialog() },
     { label: 'Claude: continue last session', run: () => runInShell('claude --continue') },
     { label: 'Claude: pick a session to resume', run: () => runInShell('claude --resume') },
+    { label: 'Claude: browse past sessions in this repo', run: () => void browseSessions(false) },
+    { label: 'Claude: browse past sessions in all projects', run: () => void browseSessions(true) },
+    { label: 'Claude: search past sessions…', run: searchSessions },
     {
       label: 'Open PR in browser',
       run: () =>
@@ -734,7 +1180,8 @@ async function main(): Promise<void> {
     p: () => void quickOpen(),
     P: openCommands,
     t: () => workspace.newTab(),
-    d: () => workspace.split(),
+    d: () => workspace.split('horizontal'),
+    D: () => workspace.split('vertical'),
     w: closeFocused,
     b: toggleSidebar,
     j: queuePrompt,
@@ -756,7 +1203,8 @@ async function main(): Promise<void> {
     'keydown',
     (event) => {
       if (!event.metaKey || event.altKey || event.ctrlKey) return;
-      const key = event.shiftKey && event.key.toLowerCase() === 'p' ? 'P' : event.key.toLowerCase();
+      const lower = event.key.toLowerCase();
+      const key = event.shiftKey && (lower === 'p' || lower === 'd') ? lower.toUpperCase() : lower;
       if (TERMINAL_ONLY_SHORTCUTS.has(key) && editor.el.contains(document.activeElement)) return;
       const action = /^[1-9]$/.test(key) ? () => workspace.selectTab(Number(key) - 1) : shortcuts[key];
       if (!action) return;
@@ -768,17 +1216,41 @@ async function main(): Promise<void> {
   );
 
   // @step - 7 drag and drop, visibility, startup
-  void getCurrentWebview().onDragDropEvent((event) => {
-    if (event.payload.type === 'drop') workspace.activePane?.write(`${quotePaths(event.payload.paths)} `);
+  void getCurrentWebview().onDragDropEvent(async (event) => {
+    if (event.payload.type !== 'drop') return;
+    const { x, y } = event.payload.position.toLogical(devicePixelRatio);
+    const target = document.elementFromPoint(x, y);
+    const pane = workspace.panes.find((p) => target && p.el.contains(target)) ?? workspace.activePane;
+    if (!pane) return;
+    pane.write(`${quotePaths(await stablePaths(event.payload.paths))} `);
+    pane.focus();
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void refreshGit();
   });
 
+  // @step - 8 empty state, shown at launch with no saved tabs and after the last tab closes
+  function focusEmptyState(): void {
+    byId('empty-state').querySelector('button')?.focus();
+  }
+
+  async function openFolder(): Promise<void> {
+    const picked = await openDialog({ directory: true, defaultPath: workspace.activePane?.cwd ?? home });
+    if (typeof picked === 'string') workspace.newTab([{ cwd: picked }]);
+  }
+
+  byId('empty-state').addEventListener('click', (event) => {
+    const act = (event.target as HTMLElement).closest<HTMLElement>('[data-empty]')?.dataset.empty;
+    if (act === 'new') workspace.newTab();
+    if (act === 'folder') void openFolder();
+    if (act === 'sessions') void browseSessions(true);
+  });
+
   const layout = parseLayout(storage.get<unknown>('layout', []));
-  for (const tab of layout.length ? layout : [{ panes: [] }])
-    workspace.newTab(tab.panes, tab.name, tab.color, tab.icon);
+  for (const tab of layout) workspace.newTab(tab.panes, tab.name, tab.color, tab.icon, tab.split);
   workspace.selectTab(0);
+  workspace.renderTabs();
+  if (!workspace.activePane) focusEmptyState();
   showApp();
 
   every(CLAUDE_REFRESH_MS, refreshClaude, true);

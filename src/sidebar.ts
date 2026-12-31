@@ -47,14 +47,21 @@ export function renderApprovals(
   setHtml(el, cards.length ? `<h2>Needs approval ${cards.length}</h2>${cards.join('')}` : '');
 }
 
-/** Changed files of the focused pane's repo; rows carry `data-index` into `git.files`. */
+/**
+ * Changed files of the focused pane's repo. Each row has a stage checkbox (`data-stage`) and the
+ * file itself (`data-index`), both indexes into `git.files`; a half-staged file shows as mixed.
+ */
 export function renderChanges(el: HTMLElement, git: GitInfo | null): void {
-  const rows = (git?.files ?? []).map(
-    (file, index) =>
+  const rows = (git?.files ?? []).map((file, index) => {
+    const checked = file.staged ? (file.unstaged ? 'mixed' : 'true') : 'false';
+    const label = `${checked === 'true' ? 'Unstage' : 'Stage'} ${file.path}`;
+    return (
+      `<div class="change-row"><button class="stage-toggle" role="checkbox" aria-checked="${checked}" data-stage="${index}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"></button>` +
       `<button class="change" data-index="${index}" title="${escapeHtml(file.path)}">` +
       `<span class="change-status s-${escapeHtml(file.status.replace('??', 'U'))}">${escapeHtml(file.status)}</span>` +
-      `<span class="change-path">${escapeHtml(file.path)}</span>${lineCounts(file.added, file.removed)}</button>`,
-  );
+      `<span class="change-path">${escapeHtml(file.path)}</span>${lineCounts(file.added, file.removed)}</button></div>`
+    );
+  });
   setHtml(el, rows.join(''));
 }
 

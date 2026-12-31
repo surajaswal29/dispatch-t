@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples: Dispatch, a terminal for Claude Code</title>
+<meta name="description" content="Screenshots of Dispatch in use: Claude Code sessions that need you, are working or are done, git worktrees, reviewing changes and more.">
+<link rel="canonical" href="https://dispatch-t.vercel.app/examples">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1b26" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dispatch">
+<meta property="og:url" content="https://dispatch-t.vercel.app/examples">
+<meta property="og:title" content="Dispatch examples">
+<meta property="og:description" content="Screenshots of Dispatch, a free macOS terminal for Claude Code, in everyday use.">
+<meta property="og:image" content="https://dispatch-t.vercel.app/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="28" height="28">Dispatch</a>
+    <a class="hide-small" href="./#features">Features</a>
+    <a href="examples" aria-current="page">Examples</a>
+    <a class="hide-small" href="./#install">Install</a>
+    <a href="https://github.com/surajaswal29/dispatch-t">GitHub</a>
+  </div>
+</header>
+
+<main class="examples">
+  <section class="hero">
+    <div class="wrap">
+      <h1>Examples</h1>
+      <p class="intro">Screenshots of Dispatch in everyday use.</p>
+      <ul>
+        <li><a href="#states">Session states</a></li>
+        <li><a href="#worktrees">Worktrees</a></li>
+        <li><a href="#review">Reviewing changes</a></li>
+        <li><a href="#terminal">Terminal and editor</a></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="states">
+    <div class="wrap">
+      <h2>Session states</h2>
+
+      <h3>A session needs you</h3>
+      <p>Claude wants to run a command. The request waits in the sidebar with Approve and Reject, and the session shows as <span class="state needs">needs you</span>.</p>
+      <img class="shot" src="assets/example-needs-you.png" width="1440" height="860" loading="lazy" alt="Dispatch with a permission request in the sidebar and one Claude session marked needs you">
+
+      <h3>Sessions working side by side</h3>
+      <p>Each session runs in its own tab and shows as <span class="state working">working</span>, so you can leave them to it.</p>
+      <img class="shot" src="assets/example-working.png" width="1440" height="860" loading="lazy" alt="Dispatch with several Claude sessions working in separate tabs">
+
+      <h3>A session is done</h3>
+      <p>Claude finished. The session shows as <span class="state done">done</span> and you get a notification.</p>
+      <img class="shot" src="assets/example-done.png" width="1440" height="860" loading="lazy" alt="Dispatch with a finished Claude session marked done and a macOS notification">
+
+      <h3>A prompt queued for later</h3>
+      <p>Press <kbd>⌘J</kbd> while Claude is busy and type what comes next. It waits in its own strip and is sent when the session finishes.</p>
+      <img class="shot" src="assets/example-queue.png" width="1440" height="860" loading="lazy" alt="A queued prompt waiting above the pane bar of a working Claude session">
+    </div>
+  </section>
+
+  <section id="worktrees">
+    <div class="wrap">
+      <h2>Worktrees</h2>
+
+      <h3>Start a task in a new worktree</h3>
+      <p>Type a branch name. Dispatch creates the worktree, opens it in a new tab and starts Claude there.</p>
+      <img class="shot" src="assets/example-new-worktree.png" width="1440" height="860" loading="lazy" alt="The new worktree dialog in Dispatch with a branch name typed in">
+
+      <h3>All your worktrees in one view</h3>
+      <p>Every worktree with its branch, its Claude state and its pull request, plus a warning when two of them changed the same files.</p>
+      <img class="shot" src="assets/example-worktrees.png" width="1440" height="860" loading="lazy" alt="The Dispatch worktree overview listing each worktree with its branch, Claude state and pull request">
+    </div>
+  </section>
+
+  <section id="review">
+    <div class="wrap">
+      <h2>Reviewing changes</h2>
+
+      <h3>A diff with a note for Claude</h3>
+      <p>Open a changed file as a diff, select the lines you disagree with and press <kbd>⌘⇧N</kbd> to send Claude a note about them.</p>
+      <img class="shot" src="assets/example-diff-note.png" width="1440" height="860" loading="lazy" alt="A diff in the Dispatch editor with two lines selected and a note for Claude being typed">
+
+      <h3>Compare the branch to main</h3>
+      <p>See every change on the branch against <code>main</code>, like a pull request.</p>
+      <img class="shot" src="assets/example-compare-main.png" width="1440" height="860" loading="lazy" alt="Dispatch listing the files changed on a branch compared to main">
+
+      <h3>Stage and commit from the sidebar</h3>
+      <p>Tick the files, write a message or ask Claude to write it, and commit.</p>
+      <img class="shot" src="assets/example-commit.png" width="1440" height="860" loading="lazy" alt="The commit box in the Dispatch sidebar with files ticked and a commit message">
+    </div>
+  </section>
+
+  <section id="terminal">
+    <div class="wrap">
+      <h2>Terminal and editor</h2>
+
+      <h3>Split panes</h3>
+      <p>Split any pane right with <kbd>⌘D</kbd> or down with <kbd>⌘⇧D</kbd>. The layout comes back the next time you open Dispatch.</p>
+      <img class="shot" src="assets/example-split.png" width="1440" height="860" loading="lazy" alt="One Dispatch tab split into three terminal panes">
+
+      <h3>Commands as blocks</h3>
+      <p>Each command gets a green or red bar and its run time. Send a command's output to Claude in one click.</p>
+      <img class="shot" src="assets/example-blocks.png" width="1440" height="860" loading="lazy" alt="Terminal commands in Dispatch with green and red bars, run times and Copy, Open and Send buttons">
+
+      <h3>Conversation view</h3>
+      <p>Press <kbd>⌘E</kbd> to read a pane's Claude session as a conversation, with tool calls shown as cards.</p>
+      <img class="shot" src="assets/example-conversation.png" width="1440" height="860" loading="lazy" alt="The conversation view of a Claude session in Dispatch">
+
+      <h3>Past sessions</h3>
+      <p>Search earlier Claude sessions by their prompts and replies, read one, then resume it.</p>
+      <img class="shot" src="assets/example-past-sessions.png" width="1440" height="860" loading="lazy" alt="Search results for past Claude sessions in Dispatch with a Resume button">
+
+      <h3>File previews</h3>
+      <p>Markdown, images, CSV, PDF and HTML open as previews that reload when the file changes.</p>
+      <img class="shot" src="assets/example-preview.png" width="1440" height="860" loading="lazy" alt="A CSV file shown as a table in the Dispatch editor">
+
+      <h3>Usage limits, context and cost</h3>
+      <p>Your 5-hour and 7-day limits sit at the foot of the sidebar. Each session shows its context and cost.</p>
+      <img class="shot" src="assets/example-limits.png" width="1440" height="860" loading="lazy" alt="The Dispatch sidebar showing each session's context and cost above the 5-hour and 7-day limit bars">
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <ul>
+      <li><a href="./">Home</a></li>
+      <li><a href="https://github.com/surajaswal29/dispatch-t">GitHub</a></li>
+      <li><a href="https://github.com/surajaswal29/dispatch-t/releases">Releases</a></li>
+      <li><a href="https://github.com/surajaswal29/dispatch-t/issues">Issues</a></li>
+      <li><a href="https://github.com/surajaswal29/dispatch-t/blob/main/LICENSE">MIT licence</a></li>
+    </ul>
+    <p>Dispatch is an independent open-source project and is not affiliated with Anthropic. Claude and Claude Code are trademarks of Anthropic.</p>
+  </div>
+</footer>
+</body>
+</html>

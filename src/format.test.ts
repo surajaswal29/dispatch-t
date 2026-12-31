@@ -6,6 +6,7 @@ import {
   cacheMinutesLeft,
   findPathLinks,
   firstUnused,
+  lineChanges,
   parseLayout,
   parseOsc7,
   quotePaths,
@@ -109,6 +110,20 @@ test('reads named tabs and ignores blank names', () => {
   assert.deepEqual(parseLayout([{ name: 'empty', panes: [] }]), []);
 });
 
+test('keeps a saved split only when it names every pane once', () => {
+  const split = {
+    dir: 'horizontal',
+    sizes: [60, 40],
+    children: [0, { dir: 'vertical', sizes: [50, 50], children: [1, 2] }],
+  };
+  const panes = ['/a', '/b', '/c'];
+  assert.deepEqual(parseLayout([{ panes, split }])[0].split, split);
+  assert.equal(parseLayout([{ panes: ['/a', '/b'], split }])[0].split, undefined);
+  const twice = { dir: 'horizontal', sizes: [50, 50], children: [0, 0] };
+  assert.equal(parseLayout([{ panes: ['/a', '/b'], split: twice }])[0].split, undefined);
+  assert.equal(parseLayout([{ panes, split: { ...split, dir: 'diagonal' } }])[0].split, undefined);
+});
+
 test('keeps a known tab colour and icon and drops anything else', () => {
   assert.deepEqual(
     parseLayout([
@@ -167,4 +182,23 @@ test('wheel reports repeat once per line, in SGR or X10 encoding', () => {
   assert.equal(wheelReports(1, 5, 7, true), '\x1b[<65;5;7M');
   assert.equal(wheelReports(1, 5, 7, false), "\x1b[Ma%'");
   assert.equal(wheelReports(-1, 300, 7, false), "\x1b[M`\xff'");
+});
+
+test('reads added, changed and deleted line ranges from a zero-context diff', () => {
+  const diff = [
+    'diff --git a/a.ts b/a.ts',
+    '@@ -0,0 +1,2 @@',
+    '+new',
+    '@@ -5 +7 @@ function x() {',
+    '@@ -10,3 +12,0 @@',
+    '@@ -20,2 +15,4 @@',
+    '@@ -1 +0,0 @@',
+  ].join('\n');
+  assert.deepEqual(lineChanges(diff), [
+    { kind: 'added', from: 1, to: 2 },
+    { kind: 'modified', from: 7, to: 7 },
+    { kind: 'deleted', from: 12, to: 12 },
+    { kind: 'modified', from: 15, to: 18 },
+    { kind: 'deleted', from: 1, to: 1 },
+  ]);
 });
