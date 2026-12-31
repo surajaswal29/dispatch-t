@@ -90,10 +90,12 @@ export class FileTree {
     void this.tree.expandAll(false);
   }
 
-  setRoot(root: string): void {
+  /** Null empties the tree, when no pane is open. */
+  setRoot(root: string | null): void {
     if (root === this.root) return;
     this.root = root;
-    void this.refresh();
+    if (root) void this.refresh();
+    else void this.tree.load([]);
   }
 
   /** Changed files of the repo at `gitRoot`; call `refresh()` afterwards to repaint. */

@@ -91,7 +91,13 @@ export class TermPane {
     this.queueBar.hidden = true;
     const view = this.termView;
     view.className = 'pane-term';
-    this.el.append(view, this.buildSearchForm(), this.queueBar, this.bar);
+    const close = document.createElement('button');
+    close.className = 'pane-close icon-button';
+    close.dataset.action = 'close-pane';
+    close.title = 'Close pane (⌘W)';
+    close.setAttribute('aria-label', 'Close pane');
+    close.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+    this.el.append(view, close, this.buildSearchForm(), this.queueBar, this.bar);
 
     this.term = new Terminal({
       fontFamily: config.fontFamily,

@@ -110,6 +110,20 @@ test('reads named tabs and ignores blank names', () => {
   assert.deepEqual(parseLayout([{ name: 'empty', panes: [] }]), []);
 });
 
+test('keeps a saved split only when it names every pane once', () => {
+  const split = {
+    dir: 'horizontal',
+    sizes: [60, 40],
+    children: [0, { dir: 'vertical', sizes: [50, 50], children: [1, 2] }],
+  };
+  const panes = ['/a', '/b', '/c'];
+  assert.deepEqual(parseLayout([{ panes, split }])[0].split, split);
+  assert.equal(parseLayout([{ panes: ['/a', '/b'], split }])[0].split, undefined);
+  const twice = { dir: 'horizontal', sizes: [50, 50], children: [0, 0] };
+  assert.equal(parseLayout([{ panes: ['/a', '/b'], split: twice }])[0].split, undefined);
+  assert.equal(parseLayout([{ panes, split: { ...split, dir: 'diagonal' } }])[0].split, undefined);
+});
+
 test('keeps a known tab colour and icon and drops anything else', () => {
   assert.deepEqual(
     parseLayout([

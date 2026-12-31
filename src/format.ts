@@ -1,4 +1,5 @@
 import type { ClaudeStatus } from './api.ts';
+import { isSplit, leaves, type PaneNode, type SplitNode } from './pane-tree.ts';
 
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -72,13 +73,16 @@ export interface TabLayout {
   color?: string;
   icon?: string;
   panes: PaneLayout[];
+  /** How the panes are split, leaves being indexes into `panes`; missing means side by side. */
+  split?: PaneNode<number>;
 }
 
 const SESSION_ID = /^[\w-]+$/;
 
 /**
  * Saved tabs from storage. Accepts the older formats (a tab as a bare array of folders or panes)
- * and drops session ids that are not plain ids, because restore types the id into a shell.
+ * and drops session ids that are not plain ids, because restore types the id into a shell. A split
+ * that does not name every pane exactly once is dropped, so the panes open side by side instead.
  */
 export function parseLayout(raw: unknown): TabLayout[] {
   if (!Array.isArray(raw)) return [];
@@ -94,14 +98,32 @@ export function parseLayout(raw: unknown): TabLayout[] {
   };
   const toPanes = (entries: unknown) =>
     Array.isArray(entries) ? entries.map(toPane).filter((p): p is PaneLayout => p !== null) : [];
+  const toTree = (node: unknown): PaneNode<number> | null => {
+    if (Number.isInteger(node)) return node as number;
+    const { dir, sizes, children } = (node ?? {}) as Partial<SplitNode<unknown>>;
+    if (dir !== 'horizontal' && dir !== 'vertical') return null;
+    if (!Array.isArray(children) || children.length < 2 || !Array.isArray(sizes)) return null;
+    if (sizes.length !== children.length || !sizes.every((size) => typeof size === 'number' && size > 0)) return null;
+    const parsed = children.map(toTree);
+    return parsed.every((child) => child !== null) ? { dir, sizes, children: parsed } : null;
+  };
+  const toSplit = (raw: unknown, paneCount: number): PaneNode<number> | null => {
+    const tree = toTree(raw);
+    if (tree === null || !isSplit(tree)) return null;
+    const indexes = leaves(tree).sort((a, b) => a - b);
+    return indexes.length === paneCount && indexes.every((index, i) => index === i) ? tree : null;
+  };
   const toTab = (entry: unknown): TabLayout => {
     if (Array.isArray(entry)) return { panes: toPanes(entry) };
-    const { name, color, icon, panes } = (entry ?? {}) as Partial<TabLayout>;
+    const { name, color, icon, panes, split } = (entry ?? {}) as Partial<TabLayout>;
+    const parsedPanes = toPanes(panes);
+    const tree = toSplit(split, parsedPanes.length);
     return {
       ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}),
       ...(color && TAB_COLORS.includes(color) ? { color } : {}),
       ...(icon && TAB_ICONS.includes(icon) ? { icon } : {}),
-      panes: toPanes(panes),
+      panes: parsedPanes,
+      ...(tree ? { split: tree } : {}),
     };
   };
   return raw.map(toTab).filter((tab) => tab.panes.length > 0);

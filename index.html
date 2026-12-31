@@ -109,7 +109,18 @@
           <nav id="tabs" aria-label="Tabs"></nav>
           <button id="settings-button" class="icon-button" title="Settings (⌘,)" aria-label="Settings"><i class="bi bi-gear" aria-hidden="true"></i></button>
         </div>
-        <div id="stage"></div>
+        <div id="stage">
+          <section id="empty-state" aria-labelledby="empty-title">
+            <i class="bi bi-terminal empty-icon" aria-hidden="true"></i>
+            <h2 id="empty-title">No terminals open</h2>
+            <p>Start a shell, open a folder, or pick up a past Claude session.</p>
+            <div class="empty-actions">
+              <button type="button" class="chat-button" data-empty="new"><i class="bi bi-plus-lg" aria-hidden="true"></i> New terminal <kbd>⌘T</kbd></button>
+              <button type="button" class="chat-button" data-empty="folder"><i class="bi bi-folder2-open" aria-hidden="true"></i> Open folder…</button>
+              <button type="button" class="chat-button" data-empty="sessions"><i class="bi bi-clock-history" aria-hidden="true"></i> Resume a session…</button>
+            </div>
+          </section>
+        </div>
       </main>
       <aside id="editor" aria-label="Editor" hidden>
         <div id="editor-resizer" role="separator" aria-orientation="vertical" aria-label="Resize editor"></div>
@@ -175,9 +186,9 @@
           <tr><th scope="row"><kbd>⌘V</kbd> an image</th><td>Saves the screenshot and pastes its path for Claude</td></tr>
           <tr><th scope="row"><kbd>⌘⇧P</kbd></th><td>All commands</td></tr>
           <tr><th scope="row">Right-click</th><td>Menus on files, changes and the terminal</td></tr>
-          <tr><th scope="row"><kbd>⌘T</kbd> / <kbd>⌘D</kbd></th><td>New tab / split pane (drag the divider to resize)</td></tr>
+          <tr><th scope="row"><kbd>⌘T</kbd> / <kbd>⌘D</kbd> / <kbd>⌘⇧D</kbd></th><td>New tab / split right / split down (drag a divider to resize)</td></tr>
           <tr><th scope="row"><kbd>⌘W</kbd></th><td>Close editor or pane (asks again if Claude is working)</td></tr>
-          <tr><th scope="row"><kbd>⌘1–9</kbd>, <kbd>⌘[</kbd> <kbd>⌘]</kbd></th><td>Go to tab, previous / next pane</td></tr>
+          <tr><th scope="row"><kbd>⌘1–9</kbd>, <kbd>⌘[</kbd> <kbd>⌘]</kbd></th><td>Go to tab, previous / next pane in the tab</td></tr>
           <tr><th scope="row"><kbd>⌘F</kbd> / <kbd>⌘K</kbd></th><td>Find in terminal / clear</td></tr>
           <tr><th scope="row"><kbd>⌘=</kbd> <kbd>⌘-</kbd> <kbd>⌘0</kbd></th><td>Font bigger / smaller / reset</td></tr>
           <tr><th scope="row"><kbd>⌘B</kbd></th><td>Toggle sidebar</td></tr>

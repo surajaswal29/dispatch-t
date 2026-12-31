@@ -391,6 +391,10 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   cursor: col-resize;
 }
 
+.gutter.gutter-vertical {
+  cursor: row-resize;
+}
+
 .gutter:hover {
   background: var(--accent);
 }
@@ -811,6 +815,47 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   display: flex;
 }
 
+#stage:not(.empty) > #empty-state {
+  display: none;
+}
+
+#empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+#empty-state h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+}
+
+#empty-state p {
+  margin: 0 0 8px;
+}
+
+.empty-icon {
+  font-size: 40px;
+  opacity: 0.6;
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.empty-actions kbd {
+  opacity: 0.7;
+}
+
 /* The frame takes the tab's colour so each tab's workspace is easy to tell apart. */
 .tab-panes {
   flex: 1;
@@ -821,17 +866,25 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
   background: var(--bg);
 }
 
+/* Nested split containers; Split.js sets each child's flex-basis along the split's direction. */
+.pane-split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.pane-split.vertical {
+  flex-direction: column;
+}
+
 .pane {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border);
   opacity: 0.75;
-}
-
-.pane:last-child {
-  border-right: 0;
 }
 
 .pane.active {
@@ -1295,6 +1348,21 @@ div.wunderbaum div.wb-row.git-dir span.wb-title::after {
 
 .pane {
   position: relative;
+}
+
+/* Shown on hover only, so it does not cover the terminal's top-right corner. */
+.pane-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 5;
+  background: var(--bg-raised);
+  opacity: 0;
+}
+
+.pane:hover > .pane-close,
+.pane-close:focus-visible {
+  opacity: 1;
 }
 
 .pane-search {

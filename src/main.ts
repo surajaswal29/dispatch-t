@@ -136,6 +136,7 @@ async function main(): Promise<void> {
       else editor.openText('Command output', text);
     },
     onActiveChange: () => {
+      if (!workspace.activePane) focusEmptyState();
       renderSidebar();
       void appWindow.setTitle(`${workspace.activeTabName || 'Dispatch'} — Dispatch`);
       void refreshGit();
@@ -921,7 +922,10 @@ async function main(): Promise<void> {
     );
     renderChanges(byId('changes'), git);
     byId('commit-box').hidden = !git?.files.length;
-    if (!active) return;
+    if (!active) {
+      treeSignature = '';
+      return tree.setRoot(null);
+    }
     const signature = `${git?.root}\n${(git?.files ?? []).map((f) => `${f.status} ${f.path}`).join('\n')}`;
     if (signature !== treeSignature) {
       treeSignature = signature;
@@ -982,6 +986,12 @@ async function main(): Promise<void> {
     const pane = workspace.panes.find((p) => p.el.contains(target)) ?? null;
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
     if (action === 'toggle-view') return toggleConversation(pane);
+    if (pane && action === 'close-pane') {
+      if (confirmClose([pane], 'Claude is still working in this pane. Click × again to close it.')) {
+        workspace.closePane(pane);
+      }
+      return;
+    }
     if (pane && action?.startsWith('queue-')) return handleQueueAction(pane, action);
     const url = target.closest<HTMLElement>('[data-url]')?.dataset.url;
     if (url) void openUrl(url);
@@ -1002,7 +1012,8 @@ async function main(): Promise<void> {
       { text: 'Find…', action: () => pane.openSearch() },
       { text: 'Clear', action: () => pane.clear() },
       'separator',
-      { text: 'Split pane', action: () => workspace.split() },
+      { text: 'Split right', action: () => workspace.split('horizontal') },
+      { text: 'Split down', action: () => workspace.split('vertical') },
       { text: 'Close pane', action: closeFocused },
     ]);
   });
@@ -1097,7 +1108,9 @@ async function main(): Promise<void> {
     { label: 'Quick open file', detail: '⌘P', run: () => void quickOpen() },
     { label: 'New tab', detail: '⌘T', run: () => workspace.newTab() },
     { label: 'Rename tab', detail: 'double-click tab', run: renameTab },
-    { label: 'Split pane', detail: '⌘D', run: () => workspace.split() },
+    { label: 'Split pane right', detail: '⌘D', run: () => workspace.split('horizontal') },
+    { label: 'Split pane down', detail: '⌘⇧D', run: () => workspace.split('vertical') },
+    { label: 'Open folder in a new tab…', run: () => void openFolder() },
     { label: 'New worktree tab (branch, .env files, PORT, claude)', run: newWorktreeTab },
     { label: 'Close pane or editor', detail: '⌘W', run: closeFocused },
     { label: 'Queue prompt for when Claude is done', detail: '⌘J', run: queuePrompt },
@@ -1167,7 +1180,8 @@ async function main(): Promise<void> {
     p: () => void quickOpen(),
     P: openCommands,
     t: () => workspace.newTab(),
-    d: () => workspace.split(),
+    d: () => workspace.split('horizontal'),
+    D: () => workspace.split('vertical'),
     w: closeFocused,
     b: toggleSidebar,
     j: queuePrompt,
@@ -1189,7 +1203,8 @@ async function main(): Promise<void> {
     'keydown',
     (event) => {
       if (!event.metaKey || event.altKey || event.ctrlKey) return;
-      const key = event.shiftKey && event.key.toLowerCase() === 'p' ? 'P' : event.key.toLowerCase();
+      const lower = event.key.toLowerCase();
+      const key = event.shiftKey && (lower === 'p' || lower === 'd') ? lower.toUpperCase() : lower;
       if (TERMINAL_ONLY_SHORTCUTS.has(key) && editor.el.contains(document.activeElement)) return;
       const action = /^[1-9]$/.test(key) ? () => workspace.selectTab(Number(key) - 1) : shortcuts[key];
       if (!action) return;
@@ -1214,10 +1229,28 @@ async function main(): Promise<void> {
     if (!document.hidden) void refreshGit();
   });
 
+  // @step - 8 empty state, shown at launch with no saved tabs and after the last tab closes
+  function focusEmptyState(): void {
+    byId('empty-state').querySelector('button')?.focus();
+  }
+
+  async function openFolder(): Promise<void> {
+    const picked = await openDialog({ directory: true, defaultPath: workspace.activePane?.cwd ?? home });
+    if (typeof picked === 'string') workspace.newTab([{ cwd: picked }]);
+  }
+
+  byId('empty-state').addEventListener('click', (event) => {
+    const act = (event.target as HTMLElement).closest<HTMLElement>('[data-empty]')?.dataset.empty;
+    if (act === 'new') workspace.newTab();
+    if (act === 'folder') void openFolder();
+    if (act === 'sessions') void browseSessions(true);
+  });
+
   const layout = parseLayout(storage.get<unknown>('layout', []));
-  for (const tab of layout.length ? layout : [{ panes: [] }])
-    workspace.newTab(tab.panes, tab.name, tab.color, tab.icon);
+  for (const tab of layout) workspace.newTab(tab.panes, tab.name, tab.color, tab.icon, tab.split);
   workspace.selectTab(0);
+  workspace.renderTabs();
+  if (!workspace.activePane) focusEmptyState();
   showApp();
 
   every(CLAUDE_REFRESH_MS, refreshClaude, true);
