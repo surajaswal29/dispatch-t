@@ -1859,3 +1859,136 @@ pre.diff {
   text-align: left;
   cursor: pointer;
 }
+
+/* Staging checkboxes and the commit box under Changes */
+.change-row {
+  display: flex;
+  align-items: center;
+}
+
+.change-row .change {
+  padding-left: 4px;
+}
+
+.stage-toggle {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: 10px;
+  padding: 0;
+  border: 1px solid var(--text-dim);
+  border-radius: 3px;
+  background: none;
+  color: var(--bg);
+  font-size: 10px;
+  line-height: 12px;
+  cursor: pointer;
+}
+
+.stage-toggle[aria-checked='true'],
+.stage-toggle[aria-checked='mixed'] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.stage-toggle[aria-checked='true']::before {
+  content: '✓';
+}
+
+.stage-toggle[aria-checked='mixed']::before {
+  content: '−';
+}
+
+.commit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px 10px;
+}
+
+.commit-box textarea {
+  resize: vertical;
+  padding: 5px 7px;
+  border: 1px solid var(--bg-hover);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px var(--ui-font);
+}
+
+.commit-box textarea:focus-visible {
+  outline: 1px solid var(--accent);
+}
+
+.commit-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Worktree overview in the side panel */
+.wt-view {
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--bg);
+  font-size: 12px;
+}
+
+.wt-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.wt-table th {
+  color: var(--text-dim);
+  font-weight: 500;
+  text-align: left;
+}
+
+.wt-table :is(th, td) {
+  padding: 5px 8px 5px 0;
+  border-bottom: 1px solid var(--bg-hover);
+  vertical-align: top;
+}
+
+.wt-table tbody tr {
+  cursor: pointer;
+}
+
+.wt-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.wt-table small {
+  display: block;
+  color: var(--text-dim);
+}
+
+.wt-last {
+  max-width: 260px;
+  color: var(--text-dim);
+}
+
+.wt-view h3 {
+  margin: 16px 0 6px;
+  font-size: 12px;
+}
+
+.wt-clashes {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.wt-clashes li {
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.wt-check {
+  display: inline-flex;
+  margin-left: 6px;
+  color: var(--green);
+}
+
+.wt-check.bad {
+  color: var(--red);
+}

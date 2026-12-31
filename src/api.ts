@@ -8,6 +8,9 @@ export interface ChangedFile {
   /** Lines vs HEAD; zero for untracked, binary and renamed files. */
   added: number;
   removed: number;
+  /** From `git status` only: some of the change is in the index, and some is not. */
+  staged?: boolean;
+  unstaged?: boolean;
 }
 
 export interface GitInfo {
@@ -171,3 +174,28 @@ export const sessionsList = (roots: string[]) => invoke<PastSession[]>('sessions
 export const sessionsSearch = (query: string, roots: string[]) =>
   invoke<PastSession[]>('sessions_search', { query, roots });
 export const gitWorktrees = (root: string) => invoke<string[]>('git_worktrees', { root });
+
+/** Mirror of `WorktreeStatus` in `src-tauri/src/git.rs`. */
+export interface WorktreeStatus {
+  path: string;
+  branch: string;
+  head: string;
+  changed: number;
+  /** Commits ahead of and behind the default branch. */
+  ahead: number;
+  behind: number;
+  last_subject: string;
+  last_time: number;
+  /** Files changed since the branch split from main, committed or not. */
+  files: string[];
+}
+
+export const gitWorktreeStatus = (root: string) => invoke<WorktreeStatus[]>('git_worktree_status', { root });
+/** Files that would conflict if commits `a` and `b` were merged; empty when they merge cleanly. */
+export const gitMergeConflicts = (root: string, a: string, b: string) =>
+  invoke<string[]>('git_merge_conflicts', { root, a, b });
+export const gitStage = (root: string, paths: string[]) => invoke<void>('git_stage', { root, paths });
+export const gitUnstage = (root: string, paths: string[]) => invoke<void>('git_unstage', { root, paths });
+export const gitDiscard = (root: string, paths: string[]) => invoke<void>('git_discard', { root, paths });
+/** Commits what is staged and returns git's summary line. */
+export const gitCommit = (root: string, message: string) => invoke<string>('git_commit', { root, message });

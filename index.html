@@ -82,6 +82,13 @@
         <section class="side-section changes-section">
           <h2>Changes <span id="changes-count"></span></h2>
           <div id="changes"></div>
+          <form id="commit-box" class="commit-box" hidden>
+            <textarea rows="2" placeholder="Commit message · ⌘Enter commits the ticked files" aria-label="Commit message"></textarea>
+            <div class="commit-actions">
+              <button type="submit" class="chat-button">Commit</button>
+              <button type="button" class="chat-button" data-act="ask-claude" title="Type a request into the Claude prompt to write the message and commit">Ask Claude to write it</button>
+            </div>
+          </form>
         </section>
         <section class="side-section tree-section">
           <h2 class="section-header">

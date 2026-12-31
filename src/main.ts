@@ -6,7 +6,7 @@ import { Channel } from '@tauri-apps/api/core';
 import { homeDir } from '@tauri-apps/api/path';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { ask as askDialog, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 
@@ -17,9 +17,15 @@ import {
   gitBranchBase,
   gitBranches,
   gitChangesSince,
+  gitCommit,
   gitDiff,
+  gitDiscard,
   gitInfo,
+  gitMergeConflicts,
+  gitStage,
+  gitUnstage,
   gitWorktreeAdd,
+  gitWorktreeStatus,
   gitWorktrees,
   listFiles,
   type PastSession,
@@ -61,6 +67,7 @@ import { bindSettings } from './settings.ts';
 import { lineCounts, renderApprovals, renderChanges, renderSessions, renderUsage } from './sidebar.ts';
 import { makeResizer, setHtml, showToast, storage } from './ui.ts';
 import { Workspace } from './workspace.ts';
+import { type Clash, findClashes, renderOverview } from './worktrees.ts';
 
 const CLAUDE_REFRESH_MS = 1000;
 const GIT_REFRESH_MS = 4000;
@@ -761,6 +768,123 @@ async function main(): Promise<void> {
     );
   }
 
+  // @step - 3c worktree overview, staging and commit
+  /** A pane whose repo is `path`, or whose folder is inside it (panes in hidden tabs have no git info). */
+  function paneInWorktree(path: string): TermPane | null {
+    return (
+      workspace.panes.find((pane) => pane.git?.root === path) ??
+      workspace.panes.find((pane) => pane.cwd === path || pane.cwd.startsWith(`${path}/`)) ??
+      null
+    );
+  }
+
+  async function worktreeOverview(): Promise<void> {
+    const root = workspace.activePane?.git?.root;
+    if (!root) return showToast('Focus a pane inside a git repo first.');
+    showToast('Reading worktrees…');
+    const rows = await gitWorktreeStatus(root);
+    const clashes = findClashes(rows);
+    const el = document.createElement('div');
+    el.className = 'wt-view';
+    el.innerHTML = renderOverview(
+      rows,
+      clashes,
+      (row) => {
+        const pane = paneInWorktree(row.path);
+        const state = pane?.claude?.state;
+        const pr = pane?.pr;
+        return {
+          claude: state ? STATE_LABELS[state] : '',
+          pr: pr ? `#${pr.number} ${pr.checks || pr.state.toLowerCase()}` : '',
+        };
+      },
+      home,
+      Date.now() / 1000,
+    );
+    el.onclick = (event) => {
+      const target = event.target as HTMLElement;
+      const clash = target.closest<HTMLElement>('[data-clash]')?.dataset.clash;
+      const slot = target.closest<HTMLElement>('.wt-check');
+      if (clash !== undefined && slot) return void checkClash(root, clashes[Number(clash)], slot);
+      const path = target.closest<HTMLElement>('tr[data-path]')?.dataset.path;
+      if (!path) return;
+      const pane = paneInWorktree(path);
+      if (pane) workspace.focusPane(pane);
+      else workspace.newTab([{ cwd: path }]);
+    };
+    editor.openView(`Worktrees of ${shortenHome(rows[0]?.path ?? root, home)}`, el, () => {});
+  }
+
+  async function checkClash(root: string, clash: Clash, slot: HTMLElement): Promise<void> {
+    slot.textContent = 'Checking…';
+    try {
+      const conflicts = await gitMergeConflicts(root, clash.a.head, clash.b.head);
+      slot.textContent = conflicts.length ? `Conflicts in ${conflicts.join(', ')}` : 'Committed work merges cleanly';
+      slot.classList.toggle('bad', conflicts.length > 0);
+    } catch (error) {
+      slot.textContent = `Check failed: ${error}`;
+    }
+  }
+
+  async function gitAction(run: () => Promise<unknown>): Promise<void> {
+    await run().catch((error: unknown) => showToast(`${error}`));
+    await refreshGit();
+  }
+
+  /** A fully staged file is unstaged; an unstaged or half-staged one is staged whole. */
+  function toggleStaged(root: string, file: ChangedFile): void {
+    const fullyStaged = file.staged && !file.unstaged;
+    void gitAction(() => (fullyStaged ? gitUnstage(root, [file.path]) : gitStage(root, [file.path])));
+  }
+
+  /** New, renamed and untracked files are not offered: HEAD has no version to go back to. */
+  const canDiscard = (file: ChangedFile) => !/^(\?\?|A|R|C)/.test(file.status);
+
+  async function discardChanges(root: string, file: ChangedFile): Promise<void> {
+    const sure = await askDialog(`Discard all changes to ${file.path}? This cannot be undone.`, {
+      title: 'Discard changes',
+      kind: 'warning',
+      okLabel: 'Discard',
+    });
+    if (sure) await gitAction(() => gitDiscard(root, [file.path]));
+  }
+
+  const commitBox = byId('commit-box') as HTMLFormElement;
+  const commitMessage = commitBox.querySelector('textarea')!;
+
+  async function commitStaged(): Promise<void> {
+    const git = workspace.activePane?.git;
+    if (!git) return;
+    if (!git.files.some((file) => file.staged)) return showToast('Nothing staged. Tick files in Changes first.');
+    try {
+      showToast((await gitCommit(git.root, commitMessage.value)) || 'Committed');
+      commitMessage.value = '';
+    } catch (error) {
+      showToast(`Commit failed: ${error}`);
+    }
+    await refreshGit();
+  }
+
+  /** Typed, not sent, so the request can be edited first. */
+  function askClaudeToCommit(): void {
+    const pane = claudeTarget();
+    if (!pane?.claude?.state) return showToast('Start claude in a pane first.');
+    pane.write('Write a commit message for the staged changes (git diff --cached) and commit them. ');
+    workspace.focusPane(pane);
+  }
+
+  commitBox.onsubmit = (event) => {
+    event.preventDefault();
+    void commitStaged();
+  };
+  commitMessage.onkeydown = (event) => {
+    if (event.key === 'Enter' && event.metaKey) {
+      event.preventDefault();
+      void commitStaged();
+    }
+  };
+  commitBox.querySelector<HTMLElement>('[data-act="ask-claude"]')!.onclick = askClaudeToCommit;
+
   // @step - 4 rendering
   let savedLayout = '';
   function render(): void {
@@ -796,6 +920,7 @@ async function main(): Promise<void> {
       git?.files.length ? `${git.files.length} ${lineCounts(git.added, git.removed)}` : '',
     );
     renderChanges(byId('changes'), git);
+    byId('commit-box').hidden = !git?.files.length;
     if (!active) return;
     const signature = `${git?.root}\n${(git?.files ?? []).map((f) => `${f.status} ${f.path}`).join('\n')}`;
     if (signature !== treeSignature) {
@@ -828,6 +953,10 @@ async function main(): Promise<void> {
     return git && file ? { root: git.root, file } : null;
   };
   byId('changes').addEventListener('click', (event) => {
+    const git = workspace.activePane?.git;
+    const stage = (event.target as HTMLElement).closest<HTMLElement>('[data-stage]')?.dataset.stage;
+    const staged = git?.files[Number(stage)];
+    if (git && staged) return toggleStaged(git.root, staged);
     const changed = changedFileAt(event);
     if (changed) openChangedDiff(changed.root, changed.file);
   });
@@ -836,8 +965,15 @@ async function main(): Promise<void> {
     if (!changed) return;
     event.preventDefault();
     const path = `${changed.root}/${changed.file.path}`;
+    const { root, file } = changed;
+    const fullyStaged = file.staged && !file.unstaged;
     void showMenu([
-      { text: 'Open diff', action: () => openChangedDiff(changed.root, changed.file) },
+      { text: 'Open diff', action: () => openChangedDiff(root, file) },
+      fullyStaged
+        ? { text: 'Unstage', action: () => void gitAction(() => gitUnstage(root, [file.path])) }
+        : { text: 'Stage', action: () => void gitAction(() => gitStage(root, [file.path])) },
+      ...(canDiscard(file) ? [{ text: 'Discard changes…', action: () => void discardChanges(root, file) }] : []),
+      'separator',
       ...fileMenu(path, false),
     ]);
   });
@@ -976,6 +1112,14 @@ async function main(): Promise<void> {
     { label: 'Git: switch branch…', run: () => void switchBranch() },
     { label: 'Git: compare branch to main (PR view)', run: () => void compareToMain() },
     { label: 'Git: what this Claude session changed', run: () => void sessionChanges() },
+    { label: 'Git: worktree overview and clashes', run: () => void worktreeOverview() },
+    {
+      label: 'Git: commit ticked files',
+      run: () => {
+        if (byId('sidebar').hidden) toggleSidebar();
+        commitMessage.focus();
+      },
+    },
     { label: 'Git: pull (fast-forward only)', run: () => runInShell('git pull --ff-only') },
     { label: 'Git: push branch', run: () => runInShell('git push -u origin HEAD') },
     { label: 'GitHub: create PR in browser', run: () => runInShell('gh pr create --web') },
