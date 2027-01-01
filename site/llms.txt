@@ -26,7 +26,7 @@ Main features:
 
 ## Links
 
-- [Website](https://dispatch-t.vercel.app/): features, shortcuts and install steps
+- [Website](https://dispatch-t-site.vercel.app/): features, shortcuts and install steps
 - [Download](https://github.com/surajaswal29/dispatch-t/releases/latest): the latest `.dmg`
 - [Source code](https://github.com/surajaswal29/dispatch-t): the GitHub repository
 - [README](https://github.com/surajaswal29/dispatch-t/blob/main/README.md): install, build from source and how it works

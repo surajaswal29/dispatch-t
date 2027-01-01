@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://dispatch-t.vercel.app/sitemap.xml
+Sitemap: https://dispatch-t-site.vercel.app/sitemap.xml
