@@ -6,7 +6,7 @@
 
 <p align="center">
   A macOS terminal for running several Claude Code sessions at once.<br>
-  <a href="https://surajaswal29.github.io/dispatch-t/">Website</a> ·
+  <a href="https://dispatch-t-site.vercel.app/">Website</a> ·
   <a href="https://github.com/surajaswal29/dispatch-t/releases/latest">Download</a>
 </p>
 
